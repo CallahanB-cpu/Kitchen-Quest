@@ -1,0 +1,1 @@
+"""Interactive kitchen simulation."""
