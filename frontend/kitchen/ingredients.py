@@ -98,7 +98,7 @@ class Pantry(QObject):
         return ' · '.join(self.info(s)['name'] for s in STATION_ORDER)
 
 
-def draw_ingredient(painter, center, key, size=1.0, angle=0.0):
+def draw_ingredient(painter, center, key, size=1.0, angle=0.0, surface_color=None):
     """Draw an ingredient centred on ``center`` in a compact 60x50 space."""
     data = PANTRY[key]
     painter.save()
@@ -107,7 +107,7 @@ def draw_ingredient(painter, center, key, size=1.0, angle=0.0):
     painter.scale(size, size)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
-    color = QColor(data['color'])
+    color = QColor(surface_color or data['color'])
     edge = QColor(data['edge'])
     shape = data['shape']
     p = painter

@@ -5,7 +5,9 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QMainWindow,
                                QProgressBar, QPushButton, QStackedWidget,
                                QVBoxLayout, QWidget)
 
-from .scene import KitchenScene, KitchenView, STATION_LABELS, STATION_ORDER
+from .ingredients import Pantry, RECIPE_NAME, STATION_ORDER, recipe_summary
+from .pantry_dialog import PantryDialog
+from .scene import KitchenScene, KitchenView, STATION_LABELS
 from .stations import SCENE_CLASSES, StationScreen
 from .theme import STATIONS
 
@@ -44,6 +46,8 @@ class KitchenWindow(QMainWindow):
         self.resize(1280, 840)
         self.setMinimumSize(960, 640)
 
+        self.pantry = Pantry(parent=self)
+        self.pantry.changed.connect(self._on_pantry_changed)
         self.completed_keys = set()
         self.xp_value = 0
         self._pages = {}
@@ -83,7 +87,7 @@ class KitchenWindow(QMainWindow):
         brand_box.setSpacing(0)
         brand = QLabel('KITCHEN QUEST')
         brand.setObjectName('brand')
-        self.lesson = QLabel('Lesson 1  ·  Veggie stir-fry')
+        self.lesson = QLabel(RECIPE_NAME)
         self.lesson.setObjectName('lesson')
         brand_box.addWidget(brand)
         brand_box.addWidget(self.lesson)
@@ -102,6 +106,12 @@ class KitchenWindow(QMainWindow):
             self.chips[key] = chip
             chips.addWidget(chip)
         row.addLayout(chips)
+        self.pantry_button = QPushButton('Pantry')
+        self.pantry_button.setObjectName('stepChip')
+        self.pantry_button.setProperty('state', 'todo')
+        self.pantry_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.pantry_button.clicked.connect(self.open_pantry)
+        row.addWidget(self.pantry_button)
         row.addStretch()
 
         stats = QVBoxLayout()
@@ -136,15 +146,42 @@ class KitchenWindow(QMainWindow):
         elif self._current_station:
             self.lesson.setText(f"Lesson 1  ·  {STATIONS[self._current_station]['title']}")
         else:
-            self.lesson.setText('Lesson 1  ·  Choose a station to start cooking')
+            self.lesson.setText(f'{RECIPE_NAME}  ·  {recipe_summary()}')
 
     # -- navigation -------------------------------------------------------
+    def open_pantry(self):
+        page = self._pages.get(self._current_station)
+        was_running = page is not None and page.scene.timer.isActive()
+        if was_running:
+            page.deactivate()
+        dialog = PantryDialog(self.pantry, self)
+        dialog.exec()
+        dialog.deleteLater()
+        if was_running:
+            page.activate()
+
+    def _on_pantry_changed(self):
+        for key, item in self.scene.station_items.items():
+            ingredient = self.pantry.choice(key)
+            if item.ingredient_key == ingredient:
+                continue
+            item.set_ingredient(ingredient)
+            page = self._pages.get(key)
+            if page:
+                page.scene.set_ingredient(ingredient)
+            if key in self.completed_keys:
+                self.completed_keys.remove(key)
+                self.xp_value -= STATIONS[key]['xp']
+                item.set_done(False)
+        self._refresh_hud()
+
     def open_station(self, key, focus=True):
         if key not in STATIONS:
             return None
         page = self._pages.get(key)
         if page is None:
             page = StationScreen(key, SCENE_CLASSES[key])
+            page.scene.set_ingredient(self.pantry.choice(key))
             page.completed.connect(self._on_station_completed)
             page.back_requested.connect(self.back_to_kitchen)
             self._pages[key] = page
@@ -174,7 +211,7 @@ class KitchenWindow(QMainWindow):
 
     # -- progression ------------------------------------------------------
     def _on_station_completed(self, key):
-        if key in self.completed_keys:
+        if not self.pantry.is_recipe_choice(key) or key in self.completed_keys:
             return
         self.completed_keys.add(key)
         self.xp_value += STATIONS[key]['xp']

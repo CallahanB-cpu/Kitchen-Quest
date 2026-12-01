@@ -11,10 +11,11 @@ import unittest
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QPointF, Qt, qInstallMessageHandler
+from PySide6.QtCore import QPointF, Qt, QTimer, qInstallMessageHandler
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+from frontend.kitchen.pantry_dialog import PantryDialog
 from frontend.kitchen.theme import STATIONS
 from frontend.kitchen.window import TOTAL_XP, KitchenWindow
 
@@ -69,6 +70,57 @@ class KitchenSimulationTests(unittest.TestCase):
         page.back_btn.click()
         APP.processEvents()
         self.assertIs(self.window.stack.currentWidget(), self.window.view)
+
+    def test_pantry_button_opens_the_ingredient_picker(self):
+        dialogs = []
+
+        def choose():
+            dialog = QApplication.activeModalWidget()
+            if dialog is not None:
+                dialogs.append(dialog.windowTitle())
+                dialog.options['cucumber'].click()
+                dialog.close()
+
+        QTimer.singleShot(0, choose)
+        self.window.pantry_button.click()
+        self.assertEqual(dialogs, ['Pantry'])
+        self.assertEqual(self.window.pantry.choice('cutting'), 'cucumber')
+
+    def test_pantry_choices_update_hub_and_stations(self):
+        cutting = self.window.open_station('cutting', focus=False).scene
+        cutting.chop(cutting.cut_target)
+        dialog = PantryDialog(self.window.pantry, self.window)
+        for ingredient in ('cucumber', 'celery', 'onion'):
+            dialog.options[ingredient].click()
+        self.assertIn('0 of 3', dialog.match_label.text())
+        for station, ingredient in (('cutting', 'cucumber'), ('boiling', 'celery'),
+                                    ('sizzling', 'onion')):
+            item = self.window.scene.station_items[station]
+            self.assertEqual(item.ingredient_key, ingredient)
+            page = self.window.open_station(station, focus=False)
+            self.assertEqual(page.scene.ingredient_key, ingredient)
+            if station == 'boiling':
+                page.scene.set_heat(2)
+                page.scene.advance(3)
+                page.scene.add_vegetable()
+            elif station == 'sizzling':
+                page.scene.add_ingredient()
+            self.assertFalse(page.grab().isNull())
+        self.assertEqual(cutting.slices, 0)
+        for _ in range(5):
+            cutting.chop(cutting.cut_target)
+        self.assertTrue(cutting.done)
+        self.assertNotIn('cutting', self.window.completed_keys)
+        self.assertEqual(self.window.xp_value, 0)
+        dialog.options['carrot'].click()
+        self.assertIn('1 of 3', dialog.match_label.text())
+        self.assertFalse(cutting.done)
+        for _ in range(5):
+            cutting.chop(cutting.cut_target)
+        self.assertIn('cutting', self.window.completed_keys)
+        dialog.options['cucumber'].click()
+        self.assertNotIn('cutting', self.window.completed_keys)
+        self.assertEqual(self.window.xp_value, 0)
 
     # -- cutting ----------------------------------------------------------
     def test_cutting_station_completes_after_five_slices(self):
@@ -156,7 +208,7 @@ class KitchenSimulationTests(unittest.TestCase):
     def test_sizzling_three_golden_flips_complete(self):
         page = self.window.open_station('sizzling')
         scene = page.scene
-        scene.add_mushrooms()
+        scene.add_ingredient()
         for _ in range(3):
             scene.phase = 0.65
             scene.pause = 0.0
@@ -172,7 +224,7 @@ class KitchenSimulationTests(unittest.TestCase):
     def test_sizzling_miss_does_not_count(self):
         page = self.window.open_station('sizzling')
         scene = page.scene
-        scene.add_mushrooms()
+        scene.add_ingredient()
         scene.phase = 0.2
         scene.pause = 0.0
         scene.flip()
@@ -194,7 +246,7 @@ class KitchenSimulationTests(unittest.TestCase):
         boiling.scene.advance(30)
 
         sizzling = self.window.open_station('sizzling')
-        sizzling.scene.add_mushrooms()
+        sizzling.scene.add_ingredient()
         for _ in range(3):
             sizzling.scene.phase = 0.65
             sizzling.scene.pause = 0.0

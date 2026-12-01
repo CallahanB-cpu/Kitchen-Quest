@@ -6,6 +6,7 @@ import random
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainterPath, QPen, QPolygonF
 
+from ..ingredients import draw_ingredient
 from ..theme import P, draw_check, font, mix, vgrad
 from .base import StationScene
 
@@ -63,13 +64,13 @@ class SizzlingScene(StationScene):
 
     def on_button(self, name):
         if name == 'add':
-            self.add_mushrooms()
+            self.add_ingredient()
         elif name == 'flip':
             self.flip()
         else:
             super().on_button(name)
 
-    def add_mushrooms(self):
+    def add_ingredient(self):
         if self.done or self.added:
             return
         self.added = True
@@ -80,7 +81,7 @@ class SizzlingScene(StationScene):
 
     def flip(self):
         if self.done or not self.added:
-            self.toast('Add the mushrooms to the pan first.', P['coral_dark'], 1.6)
+            self.toast(f"Add {self.ingredient['name'].lower()} to the pan first.", P['coral_dark'], 1.6)
             return
         if self.pause > 0:
             return
@@ -197,25 +198,16 @@ class SizzlingScene(StationScene):
             p.translate(0, -lift)
             doneness = min(1.0, self.flips / NEEDED_FLIPS)
             char = min(1.0, self.burnt / 4)
-            base = mix('#E6C6A4', '#C98A45', doneness)
+            base = mix(self.ingredient['color'], '#C98A45', doneness)
             base = mix(base.name(), '#5A4636', char * 0.8)
             caps = (
                 (286, 424, 38, -14), (350, 440, 42, 8), (420, 422, 40, -8),
                 (468, 448, 34, 6), (332, 394, 33, 18), (404, 386, 32, -16),
             )
-            for x, y, r, rot in caps:
-                p.save()
-                p.translate(x, y)
-                p.rotate(rot)
-                p.setPen(QPen(base.darker(135), 1.6))
-                p.setBrush(base)
-                p.drawEllipse(QPointF(0, 0), r, r * 0.60)
-                p.setBrush(base.darker(120))
-                p.drawRoundedRect(QRectF(-6, r * 0.20, 12, r * 0.62), 4, 4)
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor(255, 255, 255, 48))
-                p.drawEllipse(QPointF(-r * 0.3, -r * 0.18), r * 0.3, r * 0.14)
-                p.restore()
+            for x, y, radius, angle in caps:
+                draw_ingredient(p, QPointF(x, y), self.ingredient_key,
+                                size=radius / 30, angle=angle, surface_color=base)
+            p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(248, 198, 92, 190))
             p.drawEllipse(QPointF(368, 430), 16, 9)
             p.restore()
@@ -295,9 +287,9 @@ class SizzlingScene(StationScene):
         p.drawText(QRectF(744, 154, 200, 18),
                    Qt.AlignmentFlag.AlignLeft, 'PAN CONTROLS')
 
-        self.paint_button(p, self.scene_buttons()['add'], 'Add mushrooms',
+        self.paint_button(p, self.scene_buttons()['add'], f"Add {self.ingredient['name'].lower()}",
                           P['yellow'], hovered=self.is_hover('add'),
-                          enabled=not self.added and not self.done, icon='mushroom')
+                          enabled=not self.added and not self.done, icon=self.ingredient_key)
         self.paint_button(p, self.scene_buttons()['flip'], 'FLIP',
                           self.cfg['accent'], hovered=self.is_hover('flip'),
                           enabled=self.added and not self.done,

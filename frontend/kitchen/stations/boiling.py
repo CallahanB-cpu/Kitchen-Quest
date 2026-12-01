@@ -6,23 +6,20 @@ import random
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainterPath, QPen
 
+from ..ingredients import draw_ingredient
 from ..theme import P, font, vgrad
 from .base import StationScene
 
 HEAT_NAMES = ('Off', 'Medium', 'High')
 HEAT_RATE = (0.0, 0.055, 0.12)
 WATER_RATE = (-0.24, 0.16, 0.34)
-NEEDED_VEG = 3
-
 POT_RIM = QRectF(272, 300, 296, 78)
 WATER = QRectF(286, 314, 268, 52)
 POT_CENTER = QPointF(420, 420)
 
-VEG = (
-    {'name': 'Potato', 'color': '#E8C07A', 'edge': '#B98A45', 'pos': QPointF(370, 342), 'r': (23, 16)},
-    {'name': 'Carrot', 'color': '#F28C45', 'edge': '#C9692A', 'pos': QPointF(424, 348), 'r': (20, 14)},
-    {'name': 'Celery', 'color': '#8DCEB4', 'edge': '#5C9E82', 'pos': QPointF(474, 340), 'r': (19, 13)},
-)
+PORTION_POSITIONS = (QPointF(370, 342), QPointF(424, 348), QPointF(474, 340))
+
+NEEDED_PORTIONS = len(PORTION_POSITIONS)
 
 
 class BoilingScene(StationScene):
@@ -65,7 +62,7 @@ class BoilingScene(StationScene):
 
     def progress_text(self):
         return (f'Cook {int(self.cook * 100)}%  \u00b7  '
-                f'{self.ingredients}/{NEEDED_VEG} portions  \u00b7  {self.water_status}')
+                f'{self.ingredients}/{NEEDED_PORTIONS} portions  \u00b7  {self.water_status}')
 
     # -- controls ---------------------------------------------------------
     def scene_buttons(self):
@@ -90,21 +87,21 @@ class BoilingScene(StationScene):
         self.progress.emit(self.progress_text())
 
     def add_vegetable(self, announce=True):
-        if self.done or self.ingredients >= NEEDED_VEG:
+        if self.done or self.ingredients >= NEEDED_PORTIONS:
             return
         if not self.is_boiling:
             if announce:
                 self.toast('Wait for a rolling boil before adding food.', P['blue_dark'])
             return
-        veg = VEG[self.ingredients]
+        position = PORTION_POSITIONS[self.ingredients]
         self.ingredients += 1
         self.splashes.append({
-            'x': veg['pos'].x(), 'y': WATER.center().y(),
+            'x': position.x(), 'y': WATER.center().y(),
             'vx': random.uniform(-45, 45), 'vy': random.uniform(-120, -60),
             'life': 0.6, 'max': 0.6,
         })
         if announce:
-            self.toast(f"{veg['name']} added  ·  {self.ingredients}/{NEEDED_VEG}",
+            self.toast(f"{self.ingredient['name']} added  ·  {self.ingredients}/{NEEDED_PORTIONS}",
                        P['blue_dark'], 1.6)
         self.progress.emit(self.progress_text())
 
@@ -117,13 +114,13 @@ class BoilingScene(StationScene):
         was_boiling = self.is_boiling
         if not self.done:
             self.water = min(1.0, max(0.0, self.water + WATER_RATE[self.heat] * dt))
-            if self.is_boiling and not was_boiling and self.ingredients < NEEDED_VEG:
+            if self.is_boiling and not was_boiling and self.ingredients < NEEDED_PORTIONS:
                 self.toast('Rolling boil! Lower food gently to avoid splashes.',
                            P['blue_dark'], 3.0)
             if self.ingredients and self.is_boiling:
-                rate = HEAT_RATE[self.heat] * (0.4 + 0.6 * self.ingredients / NEEDED_VEG)
+                rate = HEAT_RATE[self.heat] * (0.4 + 0.6 * self.ingredients / NEEDED_PORTIONS)
                 self.cook = min(1.0, self.cook + rate * dt)
-                if self.ingredients < NEEDED_VEG:
+                if self.ingredients < NEEDED_PORTIONS:
                     self.cook = min(self.cook, 0.92)
 
         if self.progress_text() != previous_status:
@@ -243,15 +240,9 @@ class BoilingScene(StationScene):
 
         # vegetables bob in the water
         for i in range(self.ingredients):
-            veg = VEG[i]
             bob = math.sin(self.elapsed * 2.6 + i * 1.4) * 3
-            c = veg['pos'] + QPointF(0, bob)
-            p.setPen(QPen(QColor(veg['edge']), 1.4))
-            p.setBrush(QColor(veg['color']))
-            p.drawEllipse(QPointF(c), veg['r'][0], veg['r'][1])
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(255, 255, 255, 90))
-            p.drawEllipse(QPointF(c.x() - 5, c.y() - 4), 5, 3)
+            center = PORTION_POSITIONS[i] + QPointF(0, bob)
+            draw_ingredient(p, center, self.ingredient_key, size=0.7, angle=i * 12)
 
         # bubbles clipped to the water surface
         p.save()
@@ -319,17 +310,17 @@ class BoilingScene(StationScene):
         p.setFont(font(8, True))
         p.setPen(QColor(P['muted']))
         p.drawText(QRectF(72, 196, 100, 18), Qt.AlignmentFlag.AlignLeft, 'VEGETABLES')
-        for i in range(NEEDED_VEG):
+        for i in range(NEEDED_PORTIONS):
             c = QPointF(200 + i * 24, 205)
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(VEG[i]['color']) if i < self.ingredients
+            p.setBrush(QColor(self.ingredient['color']) if i < self.ingredients
                        else QColor(255, 255, 255, 0))
             p.setPen(QPen(QColor('#C9BCA9'), 1.5))
             p.drawEllipse(c, 8, 8)
         p.setPen(QColor(P['muted']))
         p.setFont(font(8))
         p.drawText(QRectF(270, 196, 74, 18), Qt.AlignmentFlag.AlignRight,
-                   f'{self.ingredients}/{NEEDED_VEG}')
+                   f'{self.ingredients}/{NEEDED_PORTIONS}')
 
     def paint_controls(self, p):
         card = QRectF(720, 136, 240, 370)
@@ -352,11 +343,11 @@ class BoilingScene(StationScene):
             self.paint_button(p, self.scene_buttons()[name], labels[name], color,
                               hovered=self.is_hover(name), enabled=not self.done)
 
-        add_enabled = self.is_boiling and self.ingredients < NEEDED_VEG and not self.done
-        self.paint_button(p, self.scene_buttons()['add'], 'Add vegetable',
+        add_enabled = self.is_boiling and self.ingredients < NEEDED_PORTIONS and not self.done
+        self.paint_button(p, self.scene_buttons()['add'], f"Add {self.ingredient['name'].lower()}",
                           P['yellow'], hovered=self.is_hover('add'),
-                          enabled=add_enabled, icon='potato',
-                          sub=f'{self.ingredients} / {NEEDED_VEG} in the pot')
+                          enabled=add_enabled, icon=self.ingredient_key,
+                          sub=f'{self.ingredients} / {NEEDED_PORTIONS} in the pot')
 
         p.setPen(QColor(P['muted']))
         p.setFont(font(8))

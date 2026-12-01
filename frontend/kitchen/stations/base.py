@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (QGraphicsScene, QHBoxLayout, QLabel,
                                QPushButton, QVBoxLayout, QWidget)
 
 from ..background import paint_station_room
+from ..ingredients import PANTRY, RECIPE_CHOICES, draw_ingredient, station_recipe_name
 from ..scene import SceneView
 from ..theme import P, STATIONS, draw_check, font
 
@@ -27,6 +28,7 @@ class StationScene(QGraphicsScene):
         super().__init__(0, 0, 1000, 640)
         self.key = key
         self.cfg = STATIONS[key]
+        self.ingredient_key = RECIPE_CHOICES[key]
         self.done = False
         self.hide_cursor = False
         self._last = time.perf_counter()
@@ -62,10 +64,26 @@ class StationScene(QGraphicsScene):
         self._toast = ''
         self._toast_t = 0.0
         self._pressed_button = None
+        self._overlay_buttons = {}
         self.scene_reset()
+        self.update()
 
     def scene_reset(self):
         """Subclasses clear their own state here."""
+
+    @property
+    def ingredient(self):
+        return PANTRY[self.ingredient_key]
+
+    @property
+    def matches_recipe(self):
+        return self.ingredient_key == RECIPE_CHOICES[self.key]
+
+    def set_ingredient(self, key):
+        if self.ingredient_key != key:
+            self.ingredient_key = key
+            self.reset()
+            self.progress.emit(self.progress_text())
 
     def set_complete(self):
         if self.done:
@@ -181,8 +199,8 @@ class StationScene(QGraphicsScene):
 
         if icon:
             icon_rect = QRectF(rect.x() + 10, rect.y(), 36, rect.height())
-            if icon in ('potato', 'mushroom'):
-                self._paint_food_icon(p, icon_rect.center(), icon)
+            if icon in PANTRY:
+                draw_ingredient(p, icon_rect.center(), icon, size=0.48)
             else:
                 p.setFont(font(16))
                 p.setPen(text_color)
@@ -201,23 +219,6 @@ class StationScene(QGraphicsScene):
                        Qt.AlignmentFlag.AlignCenter, sub)
         else:
             p.drawText(text_rect, Qt.AlignmentFlag.AlignCenter, text)
-
-    def _paint_food_icon(self, p, center, kind):
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        if kind == 'potato':
-            p.setPen(QPen(QColor('#B98A45'), 1.4))
-            p.setBrush(QColor('#E8C07A'))
-            p.drawEllipse(center, 13, 10)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor('#C9A05A'))
-            p.drawEllipse(center + QPointF(-3, -2), 2, 1.5)
-            p.drawEllipse(center + QPointF(4, 2), 2, 1.4)
-        elif kind == 'mushroom':
-            p.setPen(QPen(QColor('#9C6E4C'), 1.3))
-            p.setBrush(QColor('#C9A079'))
-            p.drawRoundedRect(QRectF(center.x() - 4, center.y(), 8, 9), 3, 3)
-            p.setBrush(QColor('#A97852'))
-            p.drawEllipse(QRectF(center.x() - 12, center.y() - 9, 24, 13))
 
     def paint_pill(self, p, x, y, text, color=None, width=None):
         color = color or P['ink']
@@ -281,13 +282,16 @@ class StationScene(QGraphicsScene):
         p.setFont(font(18, True))
         p.setPen(QColor(P['coral']))
         p.drawText(QRectF(288, 320, 424, 34),
-                   Qt.AlignmentFlag.AlignCenter, f"+{self.cfg['xp']} XP")
+                   Qt.AlignmentFlag.AlignCenter,
+                   f"+{self.cfg['xp']} XP" if self.matches_recipe else "Practice complete")
 
         p.setFont(font(10))
         p.setPen(QColor(P['ink']))
         p.drawText(QRectF(310, 356, 380, 48),
                    Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignHCenter,
-                   self.cfg['tip'])
+                   self.cfg['tip'] if self.matches_recipe else
+                   f'The recipe calls for {station_recipe_name(self.key).lower()}. '
+                   'Choose it in the pantry to earn quest XP.')
 
         again = QRectF(298, 424, 184, 48)
         back = QRectF(518, 424, 184, 48)
@@ -346,7 +350,6 @@ class StationScreen(QWidget):
         self.back_btn = QPushButton('←  Kitchen')
         self.back_btn.setObjectName('backBtn')
         self.back_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.back_btn.clicked.connect(self.back_requested)
         head.addWidget(self.back_btn)
 
         titles = QVBoxLayout()
@@ -387,7 +390,10 @@ class StationScreen(QWidget):
         esc.activated.connect(self.back_requested.emit)
 
     def _on_completed(self):
-        self.status.setText(f"Complete  ·  +{self.cfg['xp']} XP")
+        if self.scene.matches_recipe:
+            self.status.setText(f"Complete  ·  +{self.cfg['xp']} XP")
+        else:
+            self.status.setText(f'Practice complete  ·  Needs {station_recipe_name(self.key)}')
         self.completed.emit(self.key)
 
     def activate(self):

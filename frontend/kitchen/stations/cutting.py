@@ -10,7 +10,7 @@ from .base import StationScene
 
 NEEDED_SLICES = 5
 CUT_TOLERANCE = 9
-CARROT = QRectF(328, 450, 318, 58)
+PRODUCE = QRectF(328, 450, 318, 58)
 BOARD = QRectF(196, 392, 604, 222)
 
 
@@ -37,13 +37,13 @@ class CuttingScene(StationScene):
     # -- interaction ------------------------------------------------------
     @property
     def cut_target(self):
-        spacing = CARROT.width() / (NEEDED_SLICES + 1)
-        return QPointF(CARROT.right() - spacing * (self.slices + 1),
-                       CARROT.center().y())
+        spacing = PRODUCE.width() / (NEEDED_SLICES + 1)
+        return QPointF(PRODUCE.right() - spacing * (self.slices + 1),
+                       PRODUCE.center().y())
 
     def is_aligned(self, pos):
         return (abs(pos.x() - self.cut_target.x()) <= CUT_TOLERANCE
-                and CARROT.top() <= pos.y() <= CARROT.bottom())
+                and PRODUCE.top() <= pos.y() <= PRODUCE.bottom())
 
     def chop(self, pos):
         if self.done:
@@ -58,13 +58,13 @@ class CuttingScene(StationScene):
         for _ in range(7):
             self.particles.append({
                 'x': cut_x + random.uniform(-10, 10),
-                'y': CARROT.center().y() + random.uniform(-16, 16),
+                'y': PRODUCE.center().y() + random.uniform(-16, 16),
                 'vx': random.uniform(25, 95),
                 'vy': random.uniform(-95, -25),
                 'life': 0.55,
                 'max': 0.55,
                 'r': random.uniform(2.5, 5.0),
-                'color': random.choice(('#F28C45', '#FFB066', '#E07432')),
+                'color': random.choice((self.ingredient['color'], self.ingredient['edge'])),
             })
         self.progress.emit(self.progress_text())
         if self.slices >= NEEDED_SLICES:
@@ -98,7 +98,7 @@ class CuttingScene(StationScene):
     def paint_scene(self, p):
         self.paint_worktop(p)
         self.paint_board(p)
-        self.paint_carrot(p)
+        self.paint_produce(p)
         self.paint_slices(p)
         self.paint_knife(p)
         self.paint_particles(p)
@@ -131,23 +131,43 @@ class CuttingScene(StationScene):
         # ruler marks for a playful prep feel
         p.setPen(QPen(QColor(120, 78, 40, 110), 1.5))
         for i in range(6):
-            x = CARROT.left() + i * CARROT.width() / NEEDED_SLICES
+            x = PRODUCE.left() + i * PRODUCE.width() / NEEDED_SLICES
             p.drawLine(x, BOARD.top() + 12, x, BOARD.top() + 22)
 
-    def paint_carrot(self, p):
+    def paint_produce(self, p):
         if self.slices >= NEEDED_SLICES:
             return
-        width = CARROT.width() * (1 - self.slices / (NEEDED_SLICES + 1))
-        body = QRectF(CARROT.left(), CARROT.top(), width, CARROT.height())
+        width = PRODUCE.width() * (1 - self.slices / (NEEDED_SLICES + 1))
+        body = QRectF(PRODUCE.left(), PRODUCE.top(), width, PRODUCE.height())
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(0, 0, 0, 30))
         p.drawEllipse(QRectF(body.left() + 6, body.bottom() - 6, body.width(), 18))
 
-        p.setBrush(vgrad(body.top(), body.bottom(), '#FFA45B', '#E07432'))
+        color = QColor(self.ingredient['color'])
+        edge = self.ingredient['edge']
+        p.setBrush(vgrad(body.top(), body.bottom(), color.lighter(116).name(), edge))
         p.drawRoundedRect(body, 26, 26)
         p.setBrush(QColor(255, 255, 255, 55))
         p.drawRoundedRect(QRectF(body.left() + 14, body.top() + 8,
                                 max(0, body.width() - 34), 12), 6, 6)
+        if self.ingredient_key == 'cucumber':
+            p.setBrush(QColor(edge))
+            for offset in range(12, int(body.width()) - 4, 13):
+                y = body.center().y() + (offset % 3 - 1) * 12
+                p.drawEllipse(QPointF(body.left() + offset, y), 2, 2)
+        else:
+            self.paint_carrot_leaves(p, body)
+
+        x = self.cut_target.x()
+        guide = QRectF(x - CUT_TOLERANCE, body.top(), 2 * CUT_TOLERANCE, body.height())
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(255, 232, 125, 200))
+        p.drawRoundedRect(guide, 3, 3)
+        line = QColor('#2E7D52' if self.is_aligned(self._knife) else '#594320')
+        p.setPen(QPen(line, 2, Qt.PenStyle.DashLine))
+        p.drawLine(QPointF(x, body.top() - 8), QPointF(x, body.bottom() + 8))
+
+    def paint_carrot_leaves(self, p, body):
         # leaves on the uncut end
         for dy, ang in ((-8, -24), (0, 0), (8, 24)):
             p.save()
@@ -161,28 +181,23 @@ class CuttingScene(StationScene):
             p.drawPath(leaf)
             p.restore()
 
-        x = self.cut_target.x()
-        guide = QRectF(x - CUT_TOLERANCE, body.top(), 2 * CUT_TOLERANCE, body.height())
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(255, 232, 125, 200))
-        p.drawRoundedRect(guide, 3, 3)
-        line = QColor('#2E7D52' if self.is_aligned(self._knife) else '#594320')
-        p.setPen(QPen(line, 2, Qt.PenStyle.DashLine))
-        p.drawLine(QPointF(x, body.top() - 8), QPointF(x, body.bottom() + 8))
-
     def paint_slices(self, p):
         # A tidy pile of rounds lifted off to the right side of the board.
+        color = QColor(self.ingredient['color'])
+        cucumber = self.ingredient_key == 'cucumber'
+        flesh = QColor('#D7E8AE') if cucumber else QColor('#FFC27A')
         for i in range(self.slices):
             cx = BOARD.right() - 120 + (i % 2) * 34
             cy = BOARD.top() + 52 + (i // 2) * 42
-            p.setPen(QPen(QColor('#C9692A'), 1.5))
-            p.setBrush(QColor('#F4963F'))
+            p.setPen(QPen(QColor(self.ingredient['edge']), 1.5))
+            p.setBrush(color)
             p.drawEllipse(QPointF(cx, cy), 19, 15)
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor('#FFC27A'))
+            p.setBrush(flesh)
             p.drawEllipse(QPointF(cx, cy), 12, 9)
-            p.setBrush(QColor('#E07432'))
-            p.drawEllipse(QPointF(cx, cy), 5, 4)
+            p.setBrush(QColor('#F6F5D4') if cucumber else color.darker(110))
+            for dx in (-5, 0, 5) if cucumber else (0,):
+                p.drawEllipse(QPointF(cx + dx, cy), 2.5 if cucumber else 5, 4)
         if self.slices:
             p.setPen(QColor('#5B4636'))
             p.setFont(font(8, True))
@@ -239,7 +254,7 @@ class CuttingScene(StationScene):
         p.setFont(font(11, True))
         self.paint_pill(
             p, 40, 154,
-            f'CARROT  ·  {self.slices} / {NEEDED_SLICES} SLICES',
+            f"{self.ingredient['name'].upper()}  ·  {self.slices} / {NEEDED_SLICES} SLICES",
             P['coral'] if not self.done else '#59A97E', 300)
         if self.slices == 0:
             p.setPen(QColor(P['ink']))

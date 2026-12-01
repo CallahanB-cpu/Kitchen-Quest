@@ -5,10 +5,9 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QGraphicsObject, QGraphicsScene, QGraphicsView)
 
 from .background import paint_kitchen
-from .ingredients import PANTRY, RECIPE_CHOICES, draw_ingredient
+from .ingredients import PANTRY, RECIPE_CHOICES, STATION_ORDER, draw_ingredient
 from .theme import P, SCENE_H, SCENE_W, draw_check, font, vgrad
 
-STATION_ORDER = ('cutting', 'boiling', 'sizzling')
 STATION_LABELS = {'cutting': 'Cutting board', 'boiling': 'Pot', 'sizzling': 'Pan'}
 
 
@@ -247,12 +246,8 @@ class StationItem(QGraphicsObject):
         p.setBrush(vgrad(40, 116, '#5B6E77', '#3C4C54'))
         p.drawEllipse(QPointF(112, 78), 63, 36)
 
-        # mushrooms
-        for x, y, r in ((88, 72, 14), (116, 84, 15), (146, 71, 13), (114, 64, 11)):
-            p.setBrush(QColor('#D9B28C'))
-            p.drawEllipse(QPointF(x, y), r, r * 0.65)
-            p.setBrush(QColor('#A97852'))
-            p.drawRoundedRect(QRectF(x - 4, y + r * 0.25, 8, r * 0.6), 3, 3)
+        for x, y, scale in ((88, 72, .47), (116, 84, .5), (146, 71, .43), (114, 64, .37)):
+            draw_ingredient(p, QPointF(x, y), self.ingredient_key, size=scale)
         p.setBrush(QColor('#F8C65C'))
         p.drawEllipse(QPointF(100, 84), 9, 5)
         p.drawEllipse(QPointF(134, 92), 8, 4)
