@@ -1,0 +1,10 @@
+# Direct backend dependencies; uv.lock is the reproducible installation source.
+alembic==1.20.0
+fastapi==0.143.0
+psycopg[binary]==3.3.6
+pwdlib[argon2]==0.3.1
+pydantic-settings==2.15.0
+PyJWT==2.15.1
+python-multipart==0.0.32
+SQLAlchemy==2.1.4
+uvicorn==0.54.0

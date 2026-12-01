@@ -158,7 +158,7 @@ def paint_kitchen(p):
     p.drawRect(QRectF(0, 0, SCENE_W, SCENE_H))
 
 
-def paint_station_room(p, accent, stove=False):
+def paint_station_room(p, accent, stove=False, *, cooktop=None):
     """Reusable close-up kitchen backdrop for a station screen."""
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.fillRect(QRectF(0, 0, SCENE_W, SCENE_H), QColor('#F7E7CC'))
@@ -191,19 +191,27 @@ def paint_station_room(p, accent, stove=False):
         p.drawRect(QRectF(x + 4, 84 - h, w - 8, 6))
 
     # A little window for depth on the right.
-    p.setBrush(QColor('#C98F57'))
-    p.drawRoundedRect(QRectF(760, 26, 190, 120), 6, 6)
-    p.setBrush(vgrad(36, 136, '#BFE3F2', '#F6FCFE'))
-    p.drawRect(QRectF(770, 36, 170, 100))
+    frame = QRectF(760, 26, 190, 120)
+    glass = frame.adjusted(10, 10, -10, -10)
+    frame_color = QColor('#C98F57')
+    p.setBrush(frame_color)
+    p.drawRoundedRect(frame, 6, 6)
+    p.setBrush(vgrad(glass.top(), glass.bottom(), '#BFE3F2', '#F6FCFE'))
+    p.drawRect(glass)
+    p.save()
+    p.setClipRect(glass, Qt.ClipOperation.IntersectClip)
     p.setBrush(QColor(P['yellow']))
     p.drawEllipse(QPointF(905, 62), 14, 14)
     p.setBrush(QColor(255, 255, 255, 225))
     p.drawEllipse(QRectF(790, 58, 46, 16))
+    p.setBrush(QColor('#7DBFA6'))
+    p.drawEllipse(QRectF(glass.left() + 69, glass.bottom() - 29, 122, 58))
     p.setBrush(QColor(P['mint']))
-    p.drawEllipse(QRectF(770, 112, 120, 60))
-    p.setBrush(QColor('#C98F57'))
-    p.drawRect(QRectF(852, 36, 6, 100))
-    p.drawRect(QRectF(770, 83, 170, 6))
+    p.drawEllipse(QRectF(glass.left() - 16, glass.bottom() - 23, 128, 52))
+    p.restore()
+    p.setBrush(frame_color)
+    p.drawRect(QRectF(glass.center().x() - 3, glass.top(), 6, glass.height()))
+    p.drawRect(QRectF(glass.left(), glass.center().y() - 3, glass.width(), 6))
 
     # Counter top fills the bottom third.
     p.setPen(Qt.PenStyle.NoPen)
@@ -229,7 +237,9 @@ def paint_station_room(p, accent, stove=False):
     if stove:
         # Built-in cooktop under the pot / pan.
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(vgrad(454, 562, '#35434A', '#1F2A2F'))
-        p.drawRoundedRect(QRectF(150, 452, 590, 112), 18, 18)
+        deck = cooktop if cooktop is not None else QRectF(150, 452, 590, 112)
+        p.setBrush(vgrad(deck.top(), deck.bottom(), '#35434A', '#1F2A2F'))
+        p.drawRoundedRect(deck, 18, 18)
         p.setBrush(QColor(255, 255, 255, 18))
-        p.drawRoundedRect(QRectF(164, 462, 562, 12), 6, 6)
+        highlight = QRectF(deck.left() + 14, deck.top() + 10, deck.width() - 28, 12)
+        p.drawRoundedRect(highlight, 6, 6)

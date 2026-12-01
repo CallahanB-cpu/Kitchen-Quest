@@ -1,1 +1,0 @@
-The 2D kitchen simulation should feature a cutting station, pot for boiling, and a pan for sizzling. The background looks like a 2D kitchen, and the buttons to access the stations are items representative of the actiity (e.g., a cutting board and knife are highlighted in white when the user cursor hovers over it, then once clicked a new screen of the cutting board is shown).

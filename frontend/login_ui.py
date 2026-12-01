@@ -1,9 +1,21 @@
-"""
-Kitchen-themed PySide6 login with separate User and Admin sign-in.
-Accounts and roles are verified by the FastAPI backend.
-"""
+"""Kitchen-themed sign-in connected to the Kitchen Quest backend."""
 
 import sys
+
+if __package__:
+    from .api_client import ApiClient, ApiError, Profile, Session
+    from .kitchen.recipe import RecipeKitchen
+    from .kitchen_ui import KitchenHubWidget, ResultsDialog
+    from .admin_ui import AdminHubWidget
+    from .async_requests import RequestRunner
+else:
+    from api_client import ApiClient, ApiError, Profile, Session
+    from kitchen.recipe import RecipeKitchen
+    from kitchen_ui import KitchenHubWidget, ResultsDialog
+    from admin_ui import AdminHubWidget
+    from async_requests import RequestRunner
+
+from gameplay.models import AttemptResult
 
 from PySide6.QtCore import Qt, QSettings, QThread, Signal
 from PySide6.QtGui import QColor, QPainter, QPixmap
@@ -16,16 +28,13 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMainWindow,
+    QMessageBox,
     QPushButton,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
-
-from ..api_client import ApiClient, ApiError
-from .recipes import RecipeBrowser
-
-USER = "user"
-ADMIN = "admin"
 
 # PALETTE
 BEIGE = "#f6ecd6"  # tablecloth / page background
@@ -36,6 +45,9 @@ BROWN = "#3e2a1e"  # headings
 BROWN_SOFT = "#7a6352"  # secondary text
 RED = "#c8362b"  # brand red
 SERIF = '"Georgia", "Palatino Linotype", "Times New Roman", serif'
+
+USER = "user"
+ADMIN = "admin"
 
 ROLE_CONFIG = {
     USER: {
@@ -68,33 +80,28 @@ ROLE_CONFIG = {
 
 
 class AuthWorker(QThread):
-    """Runs authentication off the UI thread so the window never freezes."""
+    """Keep network requests off the UI thread; consume results after finished."""
 
-    finished_auth = Signal(object, str)
-
-    def __init__(self, username: str, password: str, role: str):
+    def __init__(self, client: ApiClient, username: str, password: str, role: str, register: bool):
         super().__init__()
+        self.client = client
         self._args = (username, password, role)
+        self.register = register
+        self.result: Session | Profile | None = None
+        self.error = ""
 
     def run(self):
         try:
-            client = ApiClient()
-            session = client.login(*self._args)
-            recipes = client.get_challenges(session.access_token)
-            cards = []
-            for recipe in recipes:
-                if not isinstance(recipe, dict) or not isinstance(recipe.get("title"), str):
-                    raise ApiError("The server returned an invalid lesson.")
-                difficulty = recipe.get("difficulty") or ""
-                description = recipe.get("description") or ""
-                if not isinstance(difficulty, str) or not isinstance(description, str):
-                    raise ApiError("The server returned an invalid lesson.")
-                cards.append((recipe["title"], difficulty, description))
-        except ApiError as error:
-            self.finished_auth.emit(None, str(error))
-        else:
-            self.finished_auth.emit(cards, "")
-
+            if self.register:
+                self.result = self.client.register(*self._args[:2])
+            else:
+                self.result = self.client.login(*self._args)
+        except ApiError as exc:
+            self.error = str(exc)
+        except Exception:
+            self.error = "Could not complete the request. Please try again."
+        finally:
+            self._args = ()  # Release the password once the request completes.
 
 def build_style(role: str) -> str:
     c = ROLE_CONFIG[role]
@@ -174,6 +181,26 @@ QPushButton#link {{
 QPushButton#link:hover {{ text-decoration: underline; }}
 """
 
+PAGE_STYLE = f"""
+QMainWindow, QWidget#page {{ background: {BEIGE}; }}
+QLabel#welcome {{
+    font-family: {SERIF};
+    font-size: 26px;
+    font-weight: 700;
+    color: {RED};
+}}
+QListWidget {{
+    background: {CREAM};
+    border: 2px solid {BEIGE_DARK};
+    border-radius: 12px;
+    padding: 6px;
+    font-size: 14px;
+    color: {BROWN};
+}}
+QListWidget::item {{ padding: 10px; border-radius: 8px; }}
+QListWidget::item:selected {{ background: {RED}; color: white; }}
+"""
+
 def make_tablecloth_tile() -> QPixmap:
     # Red and beige gingham tablecloth tile.
     size, half = 48, 24
@@ -187,9 +214,9 @@ def make_tablecloth_tile() -> QPixmap:
     return tile
 
 class LoginWindow(QWidget):
-    login_succeeded = Signal(str, object)
+    login_succeeded = Signal(object)  # Authenticated Session, kept in memory only.
 
-    def __init__(self):
+    def __init__(self, client: ApiClient | None = None):
         super().__init__()
         self.setObjectName("root")
         self.setWindowTitle("Sign in")
@@ -197,6 +224,9 @@ class LoginWindow(QWidget):
         self.setMinimumSize(480, 740)
         self._settings = QSettings("KitchenQuest", "KitchenLogin")
         self._worker: AuthWorker | None = None
+        self.client = client or ApiClient()
+        self._registering = False
+        self._closing = False
         self.role = USER
 
         self._build_ui()
@@ -292,7 +322,7 @@ class LoginWindow(QWidget):
         layout.addSpacing(4)
         layout.addLayout(options)
 
-        self.remember = QCheckBox("Remember me")
+        self.remember = QCheckBox("Remember username")
         layout.addWidget(self.remember)
 
         # Error message
@@ -321,11 +351,11 @@ class LoginWindow(QWidget):
         muted = QLabel("New to the kitchen?")
         muted.setObjectName("muted")
         signup_layout.addWidget(muted)
-        signup = QPushButton("Create an account")
-        signup.setObjectName("link")
-        signup.setCursor(Qt.CursorShape.PointingHandCursor)
-        signup.clicked.connect(self._on_signup)
-        signup_layout.addWidget(signup)
+        self.signup = QPushButton("Create an account")
+        self.signup.setObjectName("link")
+        self.signup.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.signup.clicked.connect(self._on_signup)
+        signup_layout.addWidget(self.signup)
         signup_layout.addStretch()
         layout.addWidget(self.signup_row)
 
@@ -364,6 +394,7 @@ class LoginWindow(QWidget):
             return
 
         self.role = role
+        self._registering = False
         cfg = ROLE_CONFIG[role]
         self.setStyleSheet(build_style(role))
         self.badge.setText(cfg["emoji"])
@@ -371,6 +402,7 @@ class LoginWindow(QWidget):
         self.subtitle.setText(cfg["subtitle"])
         self.login_btn.setText(cfg["button"])
         self.signup_row.setVisible(cfg["show_signup"])
+        self.signup.setText("Create an account")
         self.setWindowTitle("Admin sign in" if role == ADMIN else "Sign in")
 
         # Each role has its own fields, remembered username and error state
@@ -398,7 +430,7 @@ class LoginWindow(QWidget):
     def _set_busy(self, busy: bool):
         self.login_btn.setEnabled(not busy)
         cfg = ROLE_CONFIG[self.role]
-        self.login_btn.setText("Warming up the stove..." if busy else cfg["button"])
+        self.login_btn.setText("Connecting..." if busy else ("Create account" if self._registering else cfg["button"]))
         for w in (
             self.username,
             self.password,
@@ -406,6 +438,7 @@ class LoginWindow(QWidget):
             self.remember,
             self.user_btn,
             self.admin_btn,
+            self.signup,
         ):
             w.setEnabled(not busy)
 
@@ -428,18 +461,38 @@ class LoginWindow(QWidget):
             self.error_label.setText("Please enter both username and password.")
             return
 
+        if self._registering and (not 3 <= len(user) <= 50 or not 8 <= len(pw) <= 128):
+            self.error_label.setText("Use a username of 3-50 characters and a password of 8-128 characters.")
+            return
+
+        self._clear_error()
         self._set_busy(True)
-        self._worker = AuthWorker(user, pw, self.role)
-        self._worker.finished_auth.connect(self._on_auth_done)
+        self._worker = AuthWorker(self.client, user, pw, self.role, self._registering)
+        self._worker.finished.connect(self._on_auth_done)
         self._worker.start()
         
-    def _on_auth_done(self, recipes: list | None, message: str):
-        self._worker.wait()
+    def _on_auth_done(self):
+        worker = self._worker
+        result, message = worker.result, worker.error
         self._worker = None
+        worker.deleteLater()
         self._set_busy(False)
 
-        if recipes is not None:
-            self.login_succeeded.emit(self.username.text().strip(), recipes)
+        if self._closing:
+            self.close()
+            return
+        if isinstance(result, Session):
+            if self.remember.isChecked():
+                self._settings.setValue(f"{self.role}/username", result.profile.username)
+            else:
+                self._settings.remove(f"{self.role}/username")
+            self.password.clear()
+            self.login_succeeded.emit(result)
+        elif isinstance(result, Profile):
+            self._apply_role(USER)
+            self.username.setText(result.username)
+            self.error_label.setText("Account created. Sign in with your new password.")
+            self.password.setFocus()
         else:
             self.error_label.setText(message)
             self._set_invalid(self.password, True)
@@ -447,31 +500,186 @@ class LoginWindow(QWidget):
             self.password.setFocus()
 
     def _on_forgot(self):
-        self.error_label.setText("Password reset not set up yet (?)")
+        self.error_label.setText("Password reset is not available yet. Contact your administrator.")
 
     def _on_signup(self):
-        self.error_label.setText("Sign-up not set up yet (?)")
+        if self._worker is not None:
+            return
+        if self._registering:
+            self._apply_role(USER)
+            return
+        self._registering = True
+        self.title.setText("Join the kitchen")
+        self.subtitle.setText("Create your Kitchen Quest account")
+        self.login_btn.setText("Create account")
+        self.signup.setText("Back to sign in")
+        self.password.clear()
+        self._clear_error()
+        self.username.setFocus()
 
     def closeEvent(self, event):
         if self._worker is not None:
+            self._closing = True
+            self.error_label.setText("Finishing the current request before closing...")
             event.ignore()
             return
         super().closeEvent(event)
+
+class UserWindow(QMainWindow):
+    signed_out = Signal()
+
+    def __init__(self, session: Session, client: ApiClient | None = None):
+        super().__init__()
+        self.setWindowTitle("Kitchen Quest — Chef's Counter")
+        self.resize(960, 720)
+        self.setStyleSheet(PAGE_STYLE)
+        self.session = session
+        self.client = client or ApiClient()
+        self.tasks = RequestRunner(self)
+        self.tasks.busy_changed.connect(self._saving_changed)
+        self.tasks.settled.connect(self._finish_close)
+        self._closing = False
+        self._signing_out = False
+        self._pending_attempt = None
+        self.retry_save = QPushButton("Retry saving result")
+        self.retry_save.clicked.connect(self._save_attempt)
+        self.retry_save.hide()
+        self.statusBar().addPermanentWidget(self.retry_save)
+
+        self.stack = QStackedWidget()
+        if session.profile.role == ADMIN:
+            self.hub = AdminHubWidget(session.profile.username, self.client, session.access_token)
+        else:
+            self.hub = KitchenHubWidget(
+                username=session.profile.username, user_id=session.profile.id,
+                api_client=self.client, token=session.access_token,
+            )
+            self.hub.challenge_selected.connect(self._start_cooking)
+        self.hub.signout_requested.connect(self._sign_out)
+        self.hub.tasks.settled.connect(self._finish_close)
+        self.stack.addWidget(self.hub)
+        self.setCentralWidget(self.stack)
+
+    def _start_cooking(self, challenge):
+        station_widget = RecipeKitchen(challenge)
+        station_widget.cooking_finished.connect(
+            lambda res, w=station_widget: self._on_cooking_done(
+                challenge.id, res, list(w.sim.action_history)
+            )
+        )
+        station_widget.back_to_hub_requested.connect(self._return_to_hub)
+        self.stack.addWidget(station_widget)
+        self.stack.setCurrentWidget(station_widget)
+
+    def _on_cooking_done(self, challenge_id: int, result, action_history):
+        self._pending_attempt = dict(challenge_id=challenge_id,
+                                     actions_data=[a.to_dict() for a in action_history],
+                                     time_taken_seconds=result.time_taken_seconds,
+                                     token=self.session.access_token)
+        self._save_attempt()
+
+    def _save_attempt(self):
+        if self._pending_attempt and self.session:
+            payload = self._pending_attempt
+            self.tasks.start(lambda: self.client.submit_attempt(**payload), self._attempt_saved, self._save_failed)
+
+    def _saving_changed(self, busy):
+        self.stack.currentWidget().setEnabled(not busy)
+        self.retry_save.setEnabled(not busy)
+        if busy:
+            self.retry_save.hide()
+            self.statusBar().showMessage("Saving your dish...")
+
+    def _attempt_saved(self, data):
+        try:
+            result = AttemptResult(**data)
+        except (TypeError, ValueError):
+            self._save_failed("The server returned an invalid result. Retry to retrieve your saved result.")
+            return
+        self._pending_attempt = None
+        self.retry_save.hide()
+        self.statusBar().clearMessage()
+        if not self._closing:
+            ResultsDialog(result, self).exec()
+            self._return_to_hub()
+
+    def _save_failed(self, message):
+        self.statusBar().showMessage(f"Progress not saved: {message}")
+        self.retry_save.show()
+        if self._closing:
+            # A failed in-flight save must remain available for retry.
+            self._closing = self._signing_out = False
+            self.hub._closing = False
+            QMessageBox.warning(self, "Progress not saved", message + "\nYour dish is still available. Retry saving before closing.")
+
+    def _return_to_hub(self):
+        if self.tasks.busy:
+            return
+        if self._pending_attempt:
+            if QMessageBox.question(self, "Unsaved dish", "Leave this dish without saving its result?") != QMessageBox.StandardButton.Yes:
+                return
+            self._pending_attempt = None
+            self.retry_save.hide()
+        cur = self.stack.currentWidget()
+        if cur != self.hub:
+            self.stack.removeWidget(cur)
+            cur.deleteLater()
+        self.hub.refresh_progress()
+        self.stack.setCurrentWidget(self.hub)
+
+    def _sign_out(self):
+        self._signing_out = True
+        self.close()
+
+    def closeEvent(self, event):
+        if self.tasks.busy or self.hub.tasks.busy:
+            self._closing = True
+            self.hub._closing = True
+            self.statusBar().showMessage("Finishing the current request before closing...")
+            event.ignore()
+            return
+        if self._pending_attempt and QMessageBox.question(self, "Unsaved dish", "Close without saving this dish?") != QMessageBox.StandardButton.Yes:
+            self._closing = self._signing_out = False
+            event.ignore()
+            return
+        current = self.stack.currentWidget()
+        if isinstance(current, RecipeKitchen):
+            current.stop()
+        self.session = None
+        self._closing = self.hub._closing = True
+        if self._signing_out:
+            self.signed_out.emit()
+        super().closeEvent(event)
+
+    def _finish_close(self):
+        if self._closing and not self.tasks.busy and not self.hub.tasks.busy:
+            self.close()
 
 def main():
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
 
-    login = LoginWindow()
+    try:
+        login = LoginWindow()
+    except ApiError as exc:
+        QMessageBox.critical(None, "Kitchen Quest server settings", str(exc))
+        return 1
     windows = {}
 
-    def open_main(username: str, recipes: list):
-        windows["main"] = RecipeBrowser(username, recipes)
+    def show_login():
+        login._apply_role(login.role)
+        login.show()
+
+    def open_main(session: Session):
+        windows["main"] = UserWindow(session, login.client)
+        windows["main"].signed_out.connect(show_login)
         windows["main"].show()
         login.close()
 
     login.login_succeeded.connect(open_main)
     login.show()
-    sys.exit(app.exec())
+    return app.exec()
 
 
+if __name__ == "__main__":
+    sys.exit(main())

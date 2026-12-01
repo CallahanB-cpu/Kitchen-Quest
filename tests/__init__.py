@@ -1,1 +1,2 @@
-"""Headless test suite for Kitchen Quest."""
+# Tests package
+

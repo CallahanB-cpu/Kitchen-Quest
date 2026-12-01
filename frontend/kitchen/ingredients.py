@@ -1,119 +1,69 @@
-"""Pantry ingredients, recipe requirements, and shared ingredient artwork."""
+"""Painted ingredient artwork for recipe ingredients."""
 
-from PySide6.QtCore import QObject, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 
-PANTRY = {
+INGREDIENT_ART = {
     'carrot': {
-        'name': 'Carrot', 'station': 'cutting', 'shape': 'root',
+        'shape': 'root',
         'color': '#F28C45', 'edge': '#C9692A',
     },
     'cucumber': {
-        'name': 'Cucumber', 'station': 'cutting', 'shape': 'cucumber',
+        'shape': 'cucumber',
         'color': '#77AD6E', 'edge': '#4C7A47',
     },
     'potato': {
-        'name': 'Potato', 'station': 'boiling', 'shape': 'round',
+        'shape': 'round',
         'color': '#E8C07A', 'edge': '#B98A45',
     },
     'celery': {
-        'name': 'Celery', 'station': 'boiling', 'shape': 'stalk',
+        'shape': 'stalk',
         'color': '#8DCEB4', 'edge': '#5C9E82',
     },
     'mushroom': {
-        'name': 'Mushroom', 'station': 'sizzling', 'shape': 'mushroom',
+        'shape': 'mushroom',
         'color': '#C9A079', 'edge': '#9C6E4C',
     },
     'onion': {
-        'name': 'Onion', 'station': 'sizzling', 'shape': 'onion',
+        'shape': 'onion',
         'color': '#E3CDAF', 'edge': '#A98E6C',
+    },
+    'soy sauce': {
+        'shape': 'bottle',
+        'color': '#795045', 'edge': '#483028',
+    },
+    'sesame oil': {
+        'shape': 'bottle',
+        'color': '#E1AA49', 'edge': '#8D6533',
     },
 }
 
-PANTRY_ORDER = ('carrot', 'cucumber', 'potato', 'celery', 'mushroom', 'onion')
-STATION_ORDER = ('cutting', 'boiling', 'sizzling')
-RECIPE_CHOICES = {'cutting': 'carrot', 'boiling': 'potato', 'sizzling': 'mushroom'}
-RECIPE_NAME = 'Veggie stir-fry'
-
-
-def pantry_options(station):
-    return [key for key in PANTRY_ORDER if PANTRY[key]['station'] == station]
-
-
-def recipe_names():
-    return [PANTRY[RECIPE_CHOICES[s]]['name'] for s in STATION_ORDER]
-
-
-def station_recipe_name(station):
-    return PANTRY[RECIPE_CHOICES[station]]['name']
-
-
-def recipe_summary():
-    return ' · '.join(recipe_names())
-
-
-class Pantry(QObject):
-    """The ingredients selected for each station, shared across the kitchen."""
-
-    changed = Signal()
-
-    def __init__(self, choices=None, parent=None):
-        super().__init__(parent)
-        self._choices = dict(RECIPE_CHOICES)
-        if choices:
-            self._choices.update(choices)
-
-    def choice(self, station):
-        return self._choices.get(station, RECIPE_CHOICES[station])
-
-    def info(self, station):
-        return PANTRY[self.choice(station)]
-
-    def choose(self, station, key):
-        if key not in PANTRY or PANTRY[key]['station'] != station:
-            return False
-        if self._choices.get(station) == key:
-            return False
-        self._choices[station] = key
-        self.changed.emit()
-        return True
-
-    def match_count(self):
-        return sum(self.choice(s) == RECIPE_CHOICES[s] for s in STATION_ORDER)
-
-    def is_recipe_match(self):
-        return self.match_count() == len(STATION_ORDER)
-
-    def is_recipe_choice(self, station):
-        return self.choice(station) == RECIPE_CHOICES[station]
-
-    def reset_to_recipe(self):
-        if self._choices == dict(RECIPE_CHOICES):
-            return False
-        self._choices = dict(RECIPE_CHOICES)
-        self.changed.emit()
-        return True
-
-    def summary(self):
-        return ' · '.join(self.info(s)['name'] for s in STATION_ORDER)
-
-
-def draw_ingredient(painter, center, key, size=1.0, angle=0.0, surface_color=None):
+def draw_ingredient(painter, center, key, size=1.0):
     """Draw an ingredient centred on ``center`` in a compact 60x50 space."""
-    data = PANTRY[key]
+    data = INGREDIENT_ART[key]
     painter.save()
     painter.translate(center)
-    painter.rotate(angle)
     painter.scale(size, size)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
-    color = QColor(surface_color or data['color'])
+    color = QColor(data['color'])
     edge = QColor(data['edge'])
     shape = data['shape']
     p = painter
     p.setPen(QPen(edge, 1.6))
 
-    if shape == 'root':
+    if shape == 'bottle':
+        p.setBrush(color)
+        p.drawRoundedRect(QRectF(-13, -11, 26, 34), 6, 6)
+        p.setBrush(edge)
+        p.drawRoundedRect(QRectF(-7, -23, 14, 13), 3, 3)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor('#FFF1D4'))
+        p.drawRoundedRect(QRectF(-10, 1, 20, 12), 3, 3)
+        p.setBrush(color)
+        p.drawEllipse(QPointF(0, 7), 3, 3)
+
+    elif shape == 'root':
         # carrot body
         p.setBrush(color)
         p.drawRoundedRect(QRectF(-28, -10, 54, 20), 10, 10)

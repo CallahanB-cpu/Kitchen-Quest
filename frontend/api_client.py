@@ -9,6 +9,12 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
+try:
+    from .local_service import LocalGameService
+except ImportError:
+    from local_service import LocalGameService
+
+
 class ApiError(Exception):
     """A user-facing authentication or connection error."""
 
@@ -40,20 +46,7 @@ class ApiClient:
                 or parts.query or parts.fragment or parts.username or parts.password):
             raise ApiError("Set KITCHEN_QUEST_API_URL to a valid HTTP or HTTPS server URL.")
         self.timeout = timeout
-        self._local_service = None
-        self._local_user_id = 1
-
-    @property
-    def local_service(self):
-        # The standalone frontend can use authenticated routes without the
-        # offline gameplay service from the backend branch.
-        if self._local_service is None:
-            if __package__:
-                from .local_service import LocalGameService
-            else:
-                from local_service import LocalGameService
-            self._local_service = LocalGameService(user_id=self._local_user_id)
-        return self._local_service
+        self.local_service = LocalGameService()
 
     def _request(self, method, path, *, body=None, content_type=None, token=None, allow_empty=False) -> Any:
         headers = {"Accept": "application/json"}
@@ -81,6 +74,14 @@ class ApiClient:
                     409: "A challenge with this title already exists.",
                     422: "The server rejected the challenge data. Check the fields and try again.",
                 })
+            if path.startswith("/api/recipes"):
+                messages.update({404: "That recipe was not found.",
+                                 409: "A recipe with this title already exists.",
+                                 422: "Check the recipe names, quantities, units, and servings."})
+            if path.endswith("/attempts"):
+                messages.update({403: "Reach the required chef level to unlock this recipe.",
+                                 409: "This attempt could not be saved. Please retry.",
+                                 422: "This attempt has invalid actions or timing and could not be saved."})
             with exc:
                 message = messages.get(exc.code, f"The server could not complete the request (HTTP {exc.code}). Please try again.")
             raise ApiError(message) from None
@@ -122,9 +123,7 @@ class ApiClient:
             if role == "admin":
                 raise ApiError("This account does not have admin access. Use the User tab.")
             raise ApiError("Administrators must sign in from the Admin tab.")
-        self._local_user_id = profile.id
-        if self._local_service is not None:
-            self._local_service.user_id = profile.id
+        self.local_service.user_id = profile.id
         return Session(profile, token)
 
     def register(self, username: str, password: str) -> Profile:
@@ -165,6 +164,23 @@ class ApiClient:
             content_type="application/json",
             token=token,
         )
+
+    def get_recipes(self, token):
+        data = self._request("GET", "/api/recipes", token=token)
+        if not isinstance(data, list):
+            raise ApiError("The server returned an unexpected recipe list.")
+        return data
+
+    def create_recipe(self, data, token):
+        return self._request("POST", "/api/recipes", token=token,
+                             body=json.dumps(data).encode(), content_type="application/json")
+
+    def update_recipe(self, recipe_id, data, token):
+        return self._request("PUT", f"/api/recipes/{recipe_id}", token=token,
+                             body=json.dumps(data).encode(), content_type="application/json")
+
+    def delete_recipe(self, recipe_id, token):
+        self._request("DELETE", f"/api/recipes/{recipe_id}", token=token, allow_empty=True)
 
     def update_challenge(self, challenge_id: int, data: dict[str, Any], token: str) -> dict[str, Any]:
         """Admin only: update the given fields of a challenge."""

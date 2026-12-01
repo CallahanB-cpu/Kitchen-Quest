@@ -1,3 +1,24 @@
+## Run Kitchen Quest
+
+Install Python 3.11+ and `uv`. From the repository root, follow
+[the setup guide](docs/frontend_setup.md) to migrate the database, start the
+FastAPI server, and launch the PySide6 desktop app.
+
+The application includes registration and role-based sign-in, a painted
+interactive kitchen, recipe search/filter/sort and previews, saved scores and
+XP, level-based recipe and skill unlocks, achievements, and administrator forms
+for creating, editing, and deleting recipes and challenges. Beginner recipes
+unlock at level 1, Intermediate at level 2, and Advanced at level 3.
+
+Results are displayed after the server saves them. Failed saves remain available
+for retry; replaying the same submission returns its original result without
+awarding XP twice. Incomplete dishes earn no XP.
+
+See [gameplay rules and validation](docs/gameplay_architecture.md) for scoring,
+API behavior, migrations, and test commands. GitHub Actions runs the API,
+gameplay, desktop, and migration suites on Windows/Linux, with a separate
+PostgreSQL acceptance job.
+
 ## System Design & Architecture
 
 ### Overview
