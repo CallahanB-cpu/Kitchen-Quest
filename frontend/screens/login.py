@@ -21,9 +21,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..services.catalog_api import CatalogError, load_catalog
-from ..services.demo_auth import ADMIN, USER
+from ..api_client import ApiClient, ApiError
 from .recipes import RecipeBrowser
+
+USER = "user"
+ADMIN = "admin"
 
 # PALETTE
 BEIGE = "#f6ecd6"  # tablecloth / page background
@@ -76,9 +78,23 @@ class AuthWorker(QThread):
 
     def run(self):
         try:
-            self.finished_auth.emit(load_catalog(*self._args), "")
-        except CatalogError as error:
+            client = ApiClient()
+            session = client.login(*self._args)
+            recipes = client.get_challenges(session.access_token)
+            cards = []
+            for recipe in recipes:
+                if not isinstance(recipe, dict) or not isinstance(recipe.get("title"), str):
+                    raise ApiError("The server returned an invalid lesson.")
+                difficulty = recipe.get("difficulty") or ""
+                description = recipe.get("description") or ""
+                if not isinstance(difficulty, str) or not isinstance(description, str):
+                    raise ApiError("The server returned an invalid lesson.")
+                cards.append((recipe["title"], difficulty, description))
+        except ApiError as error:
             self.finished_auth.emit(None, str(error))
+        else:
+            self.finished_auth.emit(cards, "")
+
 
 def build_style(role: str) -> str:
     c = ROLE_CONFIG[role]
