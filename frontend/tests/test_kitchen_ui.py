@@ -40,7 +40,8 @@ class KitchenUiTests(unittest.TestCase):
         widget = CookingStationWidget(self.challenge)
         self.assertEqual(widget.sim.current_station, Station.PANTRY)
 
-        # Tab switch to prep
+        # Switch away from the initially visible Prep tab before selecting it.
+        widget.tabs.setCurrentIndex(1)
         widget.tabs.setCurrentIndex(0)
         self.assertEqual(widget.sim.current_station, Station.PREP)
 
