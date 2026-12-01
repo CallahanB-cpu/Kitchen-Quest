@@ -59,14 +59,12 @@ by the backend; its link explains that it is unavailable.
 - The recipe keeps its clock, results, and backend scoring. Serving submits
   the action history and elapsed time for saved XP and stars.
 
-For the standalone veggie stir-fry lesson, run `uv run --locked main.py`.
-
 ## Checks without a database
 
 ```powershell
 $env:PYTHONPATH = (Resolve-Path backend).Path
 uv run --locked -m unittest discover -s frontend/tests -v
-uv run --locked -m unittest tests.test_kitchen_simulation -v
+uv run --locked -m unittest discover -s tests -v
 ```
 
 HTTP tests use a local fake server and check request encoding, bearer tokens,
