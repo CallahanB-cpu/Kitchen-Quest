@@ -2,14 +2,18 @@
 
 from typing import Any
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QDialog, QFrame, QGroupBox, QHBoxLayout, QLabel,
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtWidgets import (QComboBox, QLineEdit, QDialog, QFrame, QGroupBox, QHBoxLayout, QLabel,
                                QProgressBar, QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
 if __package__:
+    from .recipe_tools import browse_recipes, chef_stats, achievements
     from .api_client import ApiError
+    from .async_requests import RequestRunner
 else:
+    from recipe_tools import browse_recipes, chef_stats, achievements
     from api_client import ApiError
+    from async_requests import RequestRunner
 
 from gameplay.models import AttemptResult, RecipeChallenge
 from gameplay.recipes import get_challenge_by_id, get_default_challenges
@@ -135,8 +139,12 @@ class KitchenHubWidget(QWidget):
         self.user_id = user_id
         self.api_client = api_client
         self.token = token
+        self.tasks = RequestRunner(self)
+        self.tasks.busy_changed.connect(self._busy_changed)
+        self.tasks.settled.connect(self._finish_close)
+        self._closing = False
         self._setup_ui()
-        self.refresh_progress()
+        QTimer.singleShot(0, self.refresh_progress)
 
     def _setup_ui(self):
         main_layout = QVBoxLayout(self)
@@ -197,11 +205,43 @@ class KitchenHubWidget(QWidget):
         self.status_lbl.setStyleSheet("color: #b3261e; font-size: 13px; font-weight: bold;")
         self.status_lbl.hide()
         main_layout.addWidget(self.status_lbl)
+        self.reload_btn = QPushButton("Refresh lessons")
+        self.reload_btn.clicked.connect(self.refresh_progress)
+        main_layout.addWidget(self.reload_btn)
+        self.skills_lbl = QLabel()
+        self.skills_lbl.setWordWrap(True)
+        main_layout.addWidget(self.skills_lbl)
 
         # RECIPES / CHALLENGES TITLE
         ch_title = QLabel("🍳 Cooking Challenges & Lessons")
         ch_title.setStyleSheet(f"font-size: 18px; font-weight: bold; color: {BROWN};")
         main_layout.addWidget(ch_title)
+
+        self._recipes = []
+        self.dashboard_lbl = QLabel("Recipe progress unavailable")
+        self.dashboard_lbl.setWordWrap(True)
+        self.dashboard_lbl.setStyleSheet(f"color: {BROWN}; background: {CREAM}; padding: 8px; border-radius: 6px;")
+        main_layout.addWidget(self.dashboard_lbl)
+        self.achievement_lbl = QLabel("Achievements unavailable")
+        self.achievement_lbl.setWordWrap(True)
+        main_layout.addWidget(self.achievement_lbl)
+        controls = QHBoxLayout()
+        self.recipe_search = QLineEdit()
+        self.recipe_search.setPlaceholderText("Search recipes...")
+        self.recipe_search.setAccessibleName("Search recipes")
+        self.recipe_search.setClearButtonEnabled(True)
+        controls.addWidget(self.recipe_search, 2)
+        self.difficulty_filter = QComboBox()
+        self.difficulty_filter.addItems(["All difficulties", "Beginner", "Intermediate", "Advanced"])
+        self.difficulty_filter.setAccessibleName("Difficulty filter")
+        controls.addWidget(self.difficulty_filter)
+        self.recipe_sort = QComboBox()
+        self.recipe_sort.addItems(["Default", "Name", "Difficulty", "Shortest time", "Highest XP"])
+        self.recipe_sort.setAccessibleName("Recipe sort order")
+        controls.addWidget(self.recipe_sort)
+        main_layout.addLayout(controls)
+        self.recipe_count = QLabel()
+        main_layout.addWidget(self.recipe_count)
 
         # SCROLLABLE CHALLENGE CARDS
         scroll = QScrollArea()
@@ -213,22 +253,42 @@ class KitchenHubWidget(QWidget):
         scroll.setWidget(cards_widget)
 
         main_layout.addWidget(scroll, stretch=1)
+        self.recipe_search.textChanged.connect(self._render_recipes)
+        self.difficulty_filter.currentIndexChanged.connect(self._render_recipes)
+        self.recipe_sort.currentIndexChanged.connect(self._render_recipes)
 
     def refresh_progress(self):
         """Fetch updated progress and challenges from API client or local service."""
+        if self._closing:
+            return
         if self.api_client:
-            try:
-                progress = self.api_client.get_progress(self.token)
-                challenges = self.api_client.get_challenges(self.token)
-            except ApiError as exc:
-                # Keep whatever is on screen; never replace saved progress with blank local data.
-                self.status_lbl.setText(f"⚠ Could not load your saved progress: {exc}")
-                self.status_lbl.show()
-                return
-            self.status_lbl.hide()
+            self.tasks.start(
+                lambda: (self.api_client.get_progress(self.token), self.api_client.get_challenges(self.token)),
+                lambda data: self._apply_progress(*data), self._load_failed,
+            )
         else:
             challenges = [c.to_dict() for c in get_default_challenges()]
             progress = {"current_level": 1, "rank_title": "Prep Cook", "total_xp": 0, "current_level_base_xp": 0, "next_level_xp": 100, "total_stars": 0}
+            self._apply_progress(progress, challenges)
+
+    def _busy_changed(self, busy):
+        self.reload_btn.setEnabled(not busy)
+        self.recipe_search.setEnabled(not busy)
+        self.difficulty_filter.setEnabled(not busy)
+        self.recipe_sort.setEnabled(not busy)
+        for index in range(self.cards_layout.count()):
+            self.cards_layout.itemAt(index).widget().setEnabled(not busy)
+        if busy:
+            self.status_lbl.setText("Loading your kitchen...")
+            self.status_lbl.show()
+
+    def _load_failed(self, message):
+        self.status_lbl.setText(f"Could not load your saved progress: {message}")
+        self.status_lbl.show()
+
+    def _apply_progress(self, progress, challenges):
+        self.status_lbl.hide()
+        self.skills_lbl.setText("Unlocked skills: " + ", ".join(s.replace("_", " ").title() for s in progress.get("unlocked_skills", [])))
 
         # Update header
         lvl = progress.get("current_level", 1)
@@ -247,12 +307,27 @@ class KitchenHubWidget(QWidget):
         self.xp_bar.setValue(pct)
         self.xp_text_lbl.setText(f"{total_xp} / {next_xp} XP to next level")
 
+        self._recipes = list(challenges)
+        stats = chef_stats(self._recipes)
+        self.dashboard_lbl.setText(f"Recipes with stars: {stats['starred']}/{stats['total']}   |   Three-star recipes: {stats['mastered']}   |   Recipe stars: {stats['stars']}")
+        self.achievement_lbl.setText("Achievements: " + "  ·  ".join(
+            f"{'✓' if earned else '○'} {name}" for name, earned in achievements(stats)))
+        self._render_recipes()
+
+    def _render_recipes(self, *_args):
+        challenges = browse_recipes(self._recipes, self.recipe_search.text(),
+                                    self.difficulty_filter.currentText(), self.recipe_sort.currentText())
+        self.recipe_count.setText(f"Showing {len(challenges)} of {len(self._recipes)} recipes")
         # Rebuild challenge cards
         while self.cards_layout.count():
             item = self.cards_layout.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
 
+        if not challenges:
+            empty = QLabel("No recipes match. Try another search or difficulty.")
+            empty.setWordWrap(True)
+            self.cards_layout.addWidget(empty)
         for c_dict in challenges:
             card = self._create_challenge_card(c_dict)
             self.cards_layout.addWidget(card)
@@ -302,6 +377,9 @@ class KitchenHubWidget(QWidget):
         right_box.addWidget(stars_lbl)
 
         cook_btn = QPushButton("Cook Recipe 🍳")
+        cook_btn.setEnabled(c_dict.get("unlocked", True))
+        if not c_dict.get("unlocked", True):
+            cook_btn.setText(f"Unlock at level {c_dict['required_level']}")
         cook_btn.setStyleSheet(f"""
             background: {RED}; color: white; font-weight: bold; padding: 10px 18px;
             border-radius: 6px; font-size: 14px;
@@ -309,25 +387,70 @@ class KitchenHubWidget(QWidget):
         ch_id = c_dict.get("id")
         cook_btn.clicked.connect(lambda _, cid=ch_id: self._start_challenge(cid))
         right_box.addWidget(cook_btn)
+        preview_btn = QPushButton("Recipe preview")
+        preview_btn.clicked.connect(lambda _, data=c_dict: self._preview_recipe(data))
+        right_box.addWidget(preview_btn)
 
         layout.addLayout(right_box, stretch=1)
         return card
 
+    def _preview_recipe(self, data):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Recipe preview")
+        dialog.resize(520, 480)
+        layout = QVBoxLayout(dialog)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        content = QWidget()
+        body = QVBoxLayout(content)
+        lines = [data.get("title", "Recipe"),
+                 f"Servings: {data.get('servings', 1)}", "Ingredients:"]
+        lines.extend(f"• {i.get('quantity', '')} {i.get('unit', '')} {i.get('name', '')}" for i in data.get('ingredients', []))
+        lines.append("\nInstructions:")
+        lines.extend(f"{i.get('step_number', n)}. {i.get('title', '')}: {i.get('instruction', '')}" for n, i in enumerate(data.get('steps', []), 1))
+        if data.get('chef_tip'):
+            lines.append("\nChef tip: " + data['chef_tip'])
+        label = QLabel("\n".join(lines))
+        label.setTextFormat(Qt.TextFormat.PlainText)
+        label.setWordWrap(True)
+        body.addWidget(label)
+        scroll.setWidget(content)
+        layout.addWidget(scroll)
+        close_btn = QPushButton("Close preview")
+        close_btn.clicked.connect(dialog.accept)
+        layout.addWidget(close_btn)
+        dialog.exec()
+
     def _start_challenge(self, challenge_id: int):
         if self.api_client:
-            try:
-                data = self.api_client.get_challenge(challenge_id, self.token)
-                c = RecipeChallenge.from_dict(data) if data else None
-            except ApiError as exc:
-                self.status_lbl.setText(f"Could not load this challenge: {exc}")
-                self.status_lbl.show()
-                return
-            except (KeyError, ValueError, TypeError):
-                self.status_lbl.setText("This challenge has invalid data and cannot be started.")
-                self.status_lbl.show()
-                return
+            self.tasks.start(lambda: self.api_client.get_challenge(challenge_id, self.token),
+                             self._challenge_loaded, self._load_failed)
         else:
             c = get_challenge_by_id(challenge_id)
-        if c:
-            self.status_lbl.hide()
-            self.challenge_selected.emit(c)
+            if c:
+                self.challenge_selected.emit(c)
+
+    def _challenge_loaded(self, data):
+        if self._closing:
+            return
+        if not data.get("unlocked", True):
+            self._load_failed(f"Reach level {data['required_level']} to unlock this recipe.")
+            return
+        try:
+            challenge = RecipeChallenge.from_dict(data)
+        except (KeyError, ValueError, TypeError):
+            self._load_failed("This challenge has invalid data and cannot be started.")
+            return
+        self.status_lbl.hide()
+        self.challenge_selected.emit(challenge)
+
+    def closeEvent(self, event):
+        if self.tasks.busy:
+            self._closing = True
+            event.ignore()
+        else:
+            super().closeEvent(event)
+
+    def _finish_close(self):
+        if self._closing:
+            self.close()

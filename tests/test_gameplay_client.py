@@ -47,6 +47,12 @@ class GameplayClientTests(unittest.TestCase):
         self.assertEqual(updated_prog["total_xp"], result["new_total_xp"])
         self.assertEqual(updated_prog["completed_challenges_count"], 1)
         self.assertGreaterEqual(updated_prog["total_stars"], result["stars"])
+        retry = self.local_service.submit_attempt(1, actions, time_taken_seconds=20.0)
+        self.assertEqual(retry, result)
+        self.assertEqual(self.local_service.get_progress()["total_xp"], result["new_total_xp"])
+        replay = self.local_service.submit_attempt(1, actions, time_taken_seconds=21.0)
+        self.assertGreater(replay["new_total_xp"], result["new_total_xp"])
+        self.assertEqual(self.local_service.get_progress()["total_stars"], result["stars"])
 
     def test_api_client_uses_local_service_for_guest_requests(self):
         challenges = self.api_client.get_challenges()

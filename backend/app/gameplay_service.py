@@ -1,15 +1,18 @@
 from datetime import datetime, timezone
 import json
+import hashlib
 from typing import Any
 
 from fastapi import HTTPException
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 
-from gameplay.engine import CookingEvaluator
+from gameplay.engine import CookingEvaluator, ProgressionManager, required_level
 from gameplay.models import (
     ActionType,
     CookingStep,
+    HeatLevel,
     IngredientItem,
     PlayerActionRecord,
     RecipeChallenge,
@@ -33,8 +36,17 @@ def sync_challenge_id_sequence(db: Session) -> None:
 
 
 def seed_default_challenges(db: Session) -> None:
+    if db.get(models.SeedHistory, "default_challenges") is not None:
+        return
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(244104)"))
+        if db.get(models.SeedHistory, "default_challenges") is not None:
+            db.commit()
+            return
     count = db.scalar(select(func.count(models.Challenge.id)))
+    db.add(models.SeedHistory(seed_key="default_challenges"))
     if count and count > 0:
+        db.commit()
         return
 
     for c in get_default_challenges():
@@ -65,15 +77,12 @@ def seed_default_challenges(db: Session) -> None:
 def get_user_progress(db: Session, user_id: int) -> models.UserProgress:
     prog = db.get(models.UserProgress, user_id)
     if prog is None:
-        prog = models.UserProgress(
-            user_id=user_id,
-            total_xp=0,
-            current_level=1,
-            rank_title="Prep Cook",
-        )
-        db.add(prog)
-        db.commit()
-        db.refresh(prog)
+        db.scalar(select(models.User).where(models.User.id == user_id).with_for_update())
+        prog = db.get(models.UserProgress, user_id)
+        if prog is None:
+            prog = models.UserProgress(user_id=user_id, total_xp=0, current_level=1, rank_title="Prep Cook")
+            db.add(prog)
+            db.flush()
     return prog
 
 
@@ -104,6 +113,9 @@ def challenge_to_schema(
         steps=steps,
         best_stars=best.best_stars if best else 0,
         best_score=float(best.best_score) if best else 0.0,
+        required_level=required_level(challenge.difficulty),
+        unlocked=ProgressionManager.get_level_info(db.scalar(select(models.UserProgress.total_xp).where(models.UserProgress.user_id == user_id)) or 0)[0] >= required_level(challenge.difficulty),
+        skills=sorted({step["required_action"] for step in steps}),
     )
 
 
@@ -135,8 +147,8 @@ def _validate_content(
     ingredients: list[dict[str, Any]], steps: list[dict[str, Any]]
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     try:
-        items = [IngredientItem.from_dict(i) for i in ingredients]
-        parsed = [CookingStep.from_dict(s) for s in steps]
+        items = [IngredientItem.from_dict(schemas.ChallengeIngredientIn.model_validate(i).model_dump(mode="json")) for i in ingredients]
+        parsed = [CookingStep.from_dict(schemas.CookingStepIn.model_validate(s).model_dump(mode="json")) for s in steps]
     except (KeyError, ValueError, TypeError, AttributeError) as exc:
         raise _invalid(f"Invalid ingredient or step data: {exc}") from None
 
@@ -148,7 +160,26 @@ def _validate_content(
         raise _invalid("Step numbers must be unique")
 
     names = {i.name.lower() for i in items}
+    if len(names) != len(items):
+        raise _invalid("Ingredient names must be unique")
+    if numbers != list(range(1, len(parsed) + 1)):
+        raise _invalid("Steps must be ordered and numbered starting at 1")
+    if parsed[-1].required_action != ActionType.SERVE:
+        raise _invalid("The last step must serve the dish")
+    allowed = {
+        Station.PREP: {ActionType.SLICE, ActionType.CHOP, ActionType.DICE, ActionType.MINCE},
+        Station.MIXING: {ActionType.WHISK, ActionType.STIR, ActionType.COMBINE},
+        Station.STOVE: {ActionType.BOIL, ActionType.SIMMER, ActionType.SAUTE, ActionType.FRY},
+        Station.PLATING: {ActionType.SERVE, ActionType.ADD_TO_PLATE, ActionType.GARNISH,
+                          ActionType.SEASON_SALT, ActionType.SEASON_PEPPER, ActionType.SEASON_HERBS},
+    }
     for step in parsed:
+        if step.required_action not in allowed.get(step.station, set()):
+            raise _invalid(f"Step {step.step_number} uses an unsupported station/action combination")
+        if not step.target_ingredients:
+            raise _invalid(f"Step {step.step_number} needs target ingredients")
+        if step.station == Station.STOVE and (step.target_duration <= 0 or step.target_heat in (None, HeatLevel.OFF)):
+            raise _invalid(f"Step {step.step_number} needs a cooking duration and burner heat")
         unknown = [n for n in step.target_ingredients if n.lower() not in names]
         if unknown:
             raise _invalid(f"Step {step.step_number} targets unknown ingredients: {', '.join(unknown)}")
@@ -260,6 +291,20 @@ def process_attempt(
     user: models.User,
     db: Session,
 ) -> schemas.AttemptOut:
+    # Serialize saves for one account on PostgreSQL, including its first attempt.
+    db.scalar(select(models.User).where(models.User.id == user.id).with_for_update())
+    request_hash = hashlib.sha256(json.dumps(
+        {"challenge_id": challenge.id, **payload.model_dump(mode="json")},
+        sort_keys=True, separators=(",", ":"), allow_nan=False,
+    ).encode()).hexdigest()
+    previous = db.scalar(select(models.Attempt).where(
+        models.Attempt.user_id == user.id, models.Attempt.request_hash == request_hash,
+    ))
+    if previous is not None:
+        return schemas.AttemptOut.model_validate_json(previous.result_json)
+    progress = get_user_progress(db, user.id)
+    if ProgressionManager.get_level_info(progress.total_xp)[0] < required_level(challenge.difficulty):
+        raise HTTPException(status_code=403, detail="Reach the required chef level to unlock this challenge")
     # 1. Parse Challenge domain object
     raw_ingredients = json.loads(challenge.ingredients_json) if challenge.ingredients_json else []
     raw_steps = json.loads(challenge.steps_json) if challenge.steps_json else []
@@ -278,23 +323,11 @@ def process_attempt(
     )
 
     # 2. Convert actions to domain PlayerActionRecord list
-    domain_actions: list[PlayerActionRecord] = []
-    for a in payload.actions:
-        try:
-            domain_actions.append(
-                PlayerActionRecord(
-                    timestamp=a.timestamp,
-                    station=Station(a.station.lower()),
-                    action_type=ActionType(a.action_type.lower()),
-                    ingredient_names=a.ingredient_names,
-                    parameters=a.parameters,
-                )
-            )
-        except Exception:
-            continue
-
-    # 3. Retrieve user progress
-    progress = get_user_progress(db, user.id)
+    names = {i.name.casefold() for i in domain_challenge.ingredients}
+    if any(name.casefold() not in names for a in payload.actions for name in a.ingredient_names):
+        raise _invalid("Attempt includes an unknown ingredient")
+    domain_actions = [PlayerActionRecord(a.timestamp, a.station, a.action_type,
+                                        a.ingredient_names, a.parameters) for a in payload.actions]
 
     # 4. Evaluate attempt
     evaluator = CookingEvaluator()
@@ -307,6 +340,7 @@ def process_attempt(
 
     # 5. Persist Attempt
     actions_data = [a.model_dump() if hasattr(a, "model_dump") else a.dict() for a in payload.actions]
+    output = schemas.AttemptOut(**eval_result.to_dict())
     attempt = models.Attempt(
         user_id=user.id,
         challenge_id=challenge.id,
@@ -317,6 +351,8 @@ def process_attempt(
         passed=eval_result.passed,
         feedback_json=json.dumps(eval_result.feedback),
         actions_log_json=json.dumps(actions_data),
+        request_hash=request_hash,
+        result_json=output.model_dump_json(),
         created_at=datetime.now(timezone.utc),
     )
     db.add(attempt)
@@ -326,19 +362,14 @@ def process_attempt(
     progress.current_level = eval_result.new_level
     progress.rank_title = eval_result.rank_title
     update_challenge_progress(db, user.id, challenge.id, attempt)
-    db.commit()
-
-    return schemas.AttemptOut(
-        challenge_id=challenge.id,
-        accuracy_score=eval_result.accuracy_score,
-        stars=eval_result.stars,
-        xp_earned=eval_result.xp_earned,
-        time_taken_seconds=eval_result.time_taken_seconds,
-        passed=eval_result.passed,
-        feedback=eval_result.feedback,
-        category_scores=eval_result.category_scores,
-        new_total_xp=eval_result.new_total_xp,
-        new_level=eval_result.new_level,
-        rank_title=eval_result.rank_title,
-        leveled_up=eval_result.leveled_up,
-    )
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        previous = db.scalar(select(models.Attempt).where(
+            models.Attempt.user_id == user.id, models.Attempt.request_hash == request_hash,
+        ))
+        if previous is not None:
+            return schemas.AttemptOut.model_validate_json(previous.result_json)
+        raise HTTPException(status_code=409, detail="Progress changed during this save; please retry") from None
+    return output

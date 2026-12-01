@@ -74,6 +74,14 @@ class ApiClient:
                     409: "A challenge with this title already exists.",
                     422: "The server rejected the challenge data. Check the fields and try again.",
                 })
+            if path.startswith("/api/recipes"):
+                messages.update({404: "That recipe was not found.",
+                                 409: "A recipe with this title already exists.",
+                                 422: "Check the recipe names, quantities, units, and servings."})
+            if path.endswith("/attempts"):
+                messages.update({403: "Reach the required chef level to unlock this recipe.",
+                                 409: "This attempt could not be saved. Please retry.",
+                                 422: "This attempt has invalid actions or timing and could not be saved."})
             with exc:
                 message = messages.get(exc.code, f"The server could not complete the request (HTTP {exc.code}). Please try again.")
             raise ApiError(message) from None
@@ -156,6 +164,23 @@ class ApiClient:
             content_type="application/json",
             token=token,
         )
+
+    def get_recipes(self, token):
+        data = self._request("GET", "/api/recipes", token=token)
+        if not isinstance(data, list):
+            raise ApiError("The server returned an unexpected recipe list.")
+        return data
+
+    def create_recipe(self, data, token):
+        return self._request("POST", "/api/recipes", token=token,
+                             body=json.dumps(data).encode(), content_type="application/json")
+
+    def update_recipe(self, recipe_id, data, token):
+        return self._request("PUT", f"/api/recipes/{recipe_id}", token=token,
+                             body=json.dumps(data).encode(), content_type="application/json")
+
+    def delete_recipe(self, recipe_id, token):
+        self._request("DELETE", f"/api/recipes/{recipe_id}", token=token, allow_empty=True)
 
     def update_challenge(self, challenge_id: int, data: dict[str, Any], token: str) -> dict[str, Any]:
         """Admin only: update the given fields of a challenge."""

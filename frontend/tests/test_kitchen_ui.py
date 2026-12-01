@@ -8,6 +8,7 @@ import unittest
 try:
     import PySide6
     from PySide6.QtWidgets import QApplication
+    from PySide6.QtTest import QTest
     from frontend.kitchen_ui import (
         KitchenHubWidget,
         ResultsDialog,
@@ -27,6 +28,7 @@ class KitchenUiTests(unittest.TestCase):
 
     def test_hub_widget_initialization(self):
         hub = KitchenHubWidget(username="test_chef", user_id=1)
+        QTest.qWait(20)
         self.assertEqual(hub.name_lbl.text(), "Chef <b>test_chef</b>")
         self.assertGreaterEqual(hub.cards_layout.count(), 4)
 

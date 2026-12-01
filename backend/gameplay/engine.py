@@ -27,6 +27,16 @@ LEVEL_THRESHOLDS = [
     (6, 1300, "Master Chef"),
 ]
 
+REQUIRED_LEVELS = {"Beginner": 1, "Intermediate": 2, "Advanced": 3}
+
+
+def required_level(difficulty: str) -> int:
+    return REQUIRED_LEVELS.get(difficulty, 1)
+
+
+def challenge_skills(challenge) -> list[str]:
+    return sorted({step.required_action.value for step in challenge.steps})
+
 
 class ProgressionManager:
     @staticmethod
@@ -77,6 +87,7 @@ class KitchenSimulator:
         self.start_time: float = time.time()
         self.action_history: list[PlayerActionRecord] = []
         self.current_step_index: int = 0
+        self._step_actions_start = 0
         self.is_finished: bool = False
         self.seasonings_added: set[str] = set()
 
@@ -220,7 +231,8 @@ class KitchenSimulator:
         """Finish cooking session and evaluate."""
         self.is_finished = True
         elapsed = time.time() - self.start_time
-        self._record_action(Station.PLATING, ActionType.SERVE, ["Dish"], {"time_taken": elapsed})
+        served = sorted({item.name for item in self.plate} | self.seasonings_added)
+        self._record_action(Station.PLATING, ActionType.SERVE, served, {"time_taken": elapsed})
 
         evaluator = CookingEvaluator()
         result = evaluator.evaluate(self.challenge, self.action_history, elapsed, self)
@@ -249,163 +261,92 @@ class KitchenSimulator:
         # Check if the recent actions satisfied this step
         if not self.action_history:
             return
-        last = self.action_history[-1]
-        if last.action_type == step.required_action and last.station == step.station:
-            # Check ingredients
-            if not step.target_ingredients or any(
-                req.lower() in [i.lower() for i in last.ingredient_names]
-                for req in step.target_ingredients
-            ):
-                self.current_step_index += 1
+        matching = [a for a in self.action_history[self._step_actions_start:]
+                    if a.action_type == step.required_action and a.station == step.station]
+        names = {name.casefold() for a in matching for name in a.ingredient_names}
+        if matching and all(name.casefold() in names for name in step.target_ingredients):
+            self.current_step_index += 1
+            self._step_actions_start = len(self.action_history)
 
 
 class CookingEvaluator:
-    """Scores a cooking attempt against the challenge requirements."""
+    """Score evidence in the action log identically on the client and server."""
 
-    def evaluate(
-        self,
-        challenge: RecipeChallenge,
-        actions: list[PlayerActionRecord],
-        elapsed_time: float,
-        sim: KitchenSimulator | None = None,
-        existing_total_xp: int = 0,
-    ) -> AttemptResult:
-        feedback: list[str] = []
-        prep_score = 100.0
-        cook_score = 100.0
-        season_score = 100.0
-        sequence_score = 100.0
-
-        # 1. Analyze Actions for Step Completion & Sequence
-        steps = challenge.steps
-        matched_steps = 0
-
-        action_idx = 0
-        for step in steps:
-            found = False
-            while action_idx < len(actions):
-                act = actions[action_idx]
-                action_idx += 1
-                if act.action_type == step.required_action:
-                    # Check station match
-                    if act.station != step.station:
-                        sequence_score -= 10.0
-                    # Check heat setting if applicable
-                    if step.target_heat and act.parameters.get("heat") != step.target_heat.value:
-                        cook_score -= 15.0
-                        feedback.append(
-                            f"Step '{step.title}': Expected heat {step.target_heat.value}, but used {act.parameters.get('heat')}."
-                        )
-                    found = True
-                    matched_steps += 1
+    def evaluate(self, challenge, actions, elapsed_time, sim=None, existing_total_xp=0):
+        feedback = []
+        categories = {"Technique & Prep": [], "Heat & Cooking": [], "Seasoning": []}
+        cursor = 0
+        completed = 0
+        for step in challenge.steps:
+            targets = {name.casefold() for name in step.target_ingredients}
+            seen = set()
+            matching = []
+            end = cursor
+            for index in range(cursor, len(actions)):
+                action = actions[index]
+                if action.action_type != step.required_action or action.station != step.station:
+                    continue
+                matching.append(action)
+                seen.update(name.casefold() for name in action.ingredient_names)
+                end = index + 1
+                if targets <= seen:
                     break
-            if not found:
-                sequence_score -= (100.0 / max(1, len(steps)))
-                feedback.append(f"Missed step: {step.title} ({step.instruction})")
-
-        # 2. Check Ingredient & Prep Quality
-        if sim is not None:
-            # Check if any food burned on stove
-            burnt_items = [i.name for i in sim.stove_pan + sim.plate if i.state == IngredientState.BURNT]
-            overcooked_items = [i.name for i in sim.stove_pan + sim.plate if i.state == IngredientState.OVERCOOKED]
-            if burnt_items:
-                cook_score -= 40.0
-                feedback.append(f"Caution: Burned {', '.join(burnt_items)} on the stove! Watch your heat and cooking time.")
-            elif overcooked_items:
-                cook_score -= 15.0
-                feedback.append(f"Slightly overcooked {', '.join(overcooked_items)}.")
+            coverage = len(targets & seen) / len(targets) if targets else float(bool(matching))
+            quality = coverage
+            valid = bool(matching) and targets <= seen
+            if step.station == Station.STOVE and step.required_action != ActionType.HEAT_SET:
+                durations = [a.parameters.get("duration", 0) for a in matching]
+                duration = sum(d for d in durations if isinstance(d, (int, float)) and math.isfinite(d))
+                if duration <= 0:
+                    quality = 0.0
+                    valid = False
+                    feedback.append(f"{step.title}: Record a cooking duration.")
+                elif step.target_duration > 0:
+                    deviation = max(0.0, abs(duration - step.target_duration) - step.duration_tolerance)
+                    quality *= max(0.0, 1 - deviation / max(1.0, step.target_duration))
+                if step.target_heat:
+                    if any(a.parameters.get("heat") in (None, HeatLevel.OFF.value) for a in matching):
+                        valid = False
+                        quality = 0
+                    elif any(a.parameters.get("heat") != step.target_heat.value for a in matching):
+                        quality *= 0.5
+                        feedback.append(f"{step.title}: Use {step.target_heat.value} heat.")
+            if valid:
+                completed += 1
+                cursor = end
             else:
-                cook_score = min(100.0, cook_score + 5.0)
+                feedback.append(f"Complete {step.title} with all required ingredients at the correct station.")
+            category = ("Technique & Prep" if step.station in (Station.PREP, Station.MIXING)
+                        else "Heat & Cooking" if step.station == Station.STOVE else "Seasoning")
+            categories[category].append(quality * 100)
 
-            # Check seasoning
-            recipe_seasonings = [
-                i.name.lower()
-                for i in challenge.ingredients
-                if i.name.lower() in ("salt", "pepper", "fresh basil", "chives", "herbs")
-            ]
-            for s in recipe_seasonings:
-                if s not in sim.seasonings_added:
-                    season_score -= 20.0
-                    feedback.append(f"Missing seasoning: Remember to add {s.title()} before serving.")
-                else:
-                    feedback.append(f"Great seasoning: {s.title()} added nicely.")
-
-        # 3. Time Evaluation
-        time_bonus = 0.0
-        if elapsed_time <= challenge.time_limit_seconds:
-            time_bonus = 5.0
-            feedback.append(f"Speed bonus! Completed within {round(elapsed_time, 1)}s (limit {challenge.time_limit_seconds}s).")
-        else:
-            time_penalty = min(20.0, (elapsed_time - challenge.time_limit_seconds) * 0.5)
-            sequence_score -= time_penalty
-            feedback.append(f"Took {round(elapsed_time, 1)}s. Try to move faster next time (time limit: {challenge.time_limit_seconds}s).")
-
-        # Clamp category scores
-        prep_score = max(0.0, min(100.0, prep_score))
-        cook_score = max(0.0, min(100.0, cook_score))
-        season_score = max(0.0, min(100.0, season_score))
-        sequence_score = max(0.0, min(100.0, sequence_score))
-
-        # Overall weighted accuracy
-        final_accuracy = (
-            sequence_score * 0.35 +
-            cook_score * 0.35 +
-            prep_score * 0.15 +
-            season_score * 0.15 +
-            time_bonus
-        )
-        final_accuracy = max(0.0, min(100.0, final_accuracy))
-
-        # Star Rating
-        if final_accuracy >= 90.0:
-            stars = 3
-        elif final_accuracy >= 75.0:
-            stars = 2
-        elif final_accuracy >= 50.0:
-            stars = 1
-        else:
-            stars = 0
-
-        passed = stars >= 1
-
-        # Calculate XP
-        base = challenge.base_xp
-        multiplier = final_accuracy / 100.0
-        star_bonus = 30 if stars == 3 else (15 if stars == 2 else 0)
-        xp_earned = int(base * multiplier + star_bonus) if passed else 10
-
-        # Progression
-        new_xp, new_lvl, new_title, leveled_up = ProgressionManager.award_xp(
-            existing_total_xp, xp_earned
-        )
-
-        if stars == 3:
-            feedback.insert(0, "🌟 Outstanding Culinary Execution! 3 Stars achieved!")
-        elif stars == 2:
-            feedback.insert(0, "⭐ Great Job! Delicious dish with minor room for improvement.")
-        elif stars == 1:
-            feedback.insert(0, "Solid attempt! Follow the step guidelines closely to improve your score.")
-        else:
-            feedback.insert(0, "Dish needs improvement. Review the recipe steps and try again!")
-
-        category_scores = {
-            "Technique & Prep": prep_score,
-            "Heat & Cooking": cook_score,
-            "Seasoning": season_score,
-            "Sequence & Time": sequence_score,
-        }
-
-        return AttemptResult(
-            challenge_id=challenge.id,
-            accuracy_score=final_accuracy,
-            stars=stars,
-            xp_earned=xp_earned,
-            time_taken_seconds=elapsed_time,
-            passed=passed,
-            feedback=feedback,
-            category_scores=category_scores,
-            new_total_xp=new_xp,
-            new_level=new_lvl,
-            rank_title=new_title,
-            leveled_up=leveled_up,
-        )
+        ratio = completed / max(1, len(challenge.steps))
+        scores = {key: sum(values) / len(values) if values else ratio * 100
+                  for key, values in categories.items()}
+        sequence = ratio * 100
+        if elapsed_time > challenge.time_limit_seconds:
+            sequence = max(0, sequence - min(20, (elapsed_time - challenge.time_limit_seconds) * 0.5))
+            feedback.append("Try to finish within the recipe time limit.")
+        scores["Sequence & Time"] = sequence
+        score = (scores["Technique & Prep"] * .15 + scores["Heat & Cooking"] * .35
+                 + scores["Seasoning"] * .15 + sequence * .35)
+        served = bool(actions) and actions[-1].action_type == ActionType.SERVE and actions[-1].station == Station.PLATING
+        timeline = (math.isfinite(elapsed_time) and elapsed_time > 0
+                    and all(math.isfinite(a.timestamp) and 0 <= a.timestamp <= elapsed_time + .15 for a in actions)
+                    and all(a.timestamp <= b.timestamp for a, b in zip(actions, actions[1:])))
+        total_cooking = sum(a.parameters.get("duration", 0) for a in actions
+                            if isinstance(a.parameters.get("duration", 0), (int, float)))
+        complete = bool(challenge.steps) and completed == len(challenge.steps) and served and timeline and 0 <= total_cooking <= elapsed_time + .15
+        if complete and elapsed_time <= challenge.time_limit_seconds:
+            score += 5
+        if not complete:
+            score = min(49.0, score)
+            feedback.insert(0, "Finish every recipe step and serve the dish to earn XP.")
+        score = round(max(0.0, min(100.0, score)), 1)
+        stars = (3 if score >= 90 else 2 if score >= 75 else 1 if score >= 50 else 0) if complete else 0
+        xp = int(challenge.base_xp * score / 100 + (30 if stars == 3 else 15 if stars == 2 else 0)) if stars else 0
+        total, level, title, leveled = ProgressionManager.award_xp(existing_total_xp, xp)
+        if stars:
+            feedback.insert(0, f"Dish complete! You earned {stars} star(s).")
+        return AttemptResult(challenge.id, score, stars, xp, elapsed_time, stars > 0,
+                             feedback, scores, total, level, title, leveled)

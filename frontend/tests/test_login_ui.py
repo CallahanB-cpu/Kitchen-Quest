@@ -41,6 +41,9 @@ class LoginUiTests(unittest.TestCase):
         self.session = Session(Profile(7, "qa_user", "user"), "test-token")
         self.client.login.return_value = self.session
         self.client.register.return_value = self.session.profile
+        self.client.get_progress.return_value = {}
+        self.client.get_challenges.return_value = []
+        self.client.get_recipes.return_value = []
         self.window = LoginWindow(self.client)
 
     def tearDown(self):
@@ -60,6 +63,12 @@ class LoginUiTests(unittest.TestCase):
     def enter_credentials(self):
         self.window.username.setText("qa_user")
         self.window.password.setText("QApass123!")
+
+    def wait_until(self, predicate):
+        deadline = time.monotonic() + 5
+        while not predicate() and time.monotonic() < deadline:
+            QTest.qWait(10)
+        self.assertTrue(predicate(), "UI request did not finish")
 
     def test_empty_fields_do_not_call_backend(self):
         self.window.username.clear()
@@ -160,9 +169,11 @@ class LoginUiTests(unittest.TestCase):
         page = UserWindow(self.session, self.client)
         page.show()
         self.addCleanup(page.close)
+        self.wait_until(lambda: page.hub.cards_layout.count() == 1 and not page.hub.tasks.busy)
         cook = next(button for button in page.hub.findChildren(QPushButton)
                     if button.text().startswith("Cook Recipe"))
         cook.click()
+        self.wait_until(lambda: page.stack.currentWidget() is not page.hub)
         recipe = page.stack.currentWidget()
         self.assertIsInstance(recipe, RecipeKitchen)
         self.assertIn(str(data["time_limit_seconds"]), recipe.clock.text())
@@ -221,16 +232,22 @@ class LoginUiTests(unittest.TestCase):
         recipe.open_station("plating")
         for name in ("Apple", "Mixed Greens", "Olive Oil", "Lemon", "Salt"):
             drag(name, scene.surface.center())
+        from gameplay.models import AttemptResult
+        saved = AttemptResult(data["id"], 95, 3, 115, 10, True, ["Saved result"], {}, 400, 3, "Chef de Partie", True)
+        self.client.submit_attempt.return_value = saved.to_dict()
         with patch("frontend.login_ui.ResultsDialog") as results:
             recipe.serve.click()
+            self.wait_until(lambda: results.called and page.stack.currentWidget() is page.hub)
         result = results.call_args.args[0]
         self.assertGreater(result.xp_earned, 0)
         self.assertGreater(result.time_taken_seconds, 0)
+        self.assertEqual(result.new_total_xp, 400)
         payload = self.client.submit_attempt.call_args.kwargs
         self.assertEqual(payload["challenge_id"], data["id"])
         self.assertEqual(payload["actions_data"][-1]["action_type"], "serve")
         self.assertEqual(payload["token"], self.session.access_token)
         self.assertIs(page.stack.currentWidget(), page.hub)
+        self.wait_until(lambda: not page.hub.tasks.busy)
 
     def test_recipe_dice_and_stove_need_successful_gestures(self):
         from gameplay.models import ActionType, HeatLevel, Station
@@ -267,6 +284,14 @@ class LoginUiTests(unittest.TestCase):
         self.assertIn(True, directions)
         self.assertIn(False, directions)
         self.assertEqual(recipe.sim.action_history[-1].action_type, ActionType.DICE)
+        self.assertEqual(scene.step.station, Station.PREP)
+        press_item("Garlic")
+        release(scene.surface.center())
+        for _ in range(scene.cut_goal):
+            start, end = scene.cut_guide
+            QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton,
+                             pos=view.mapFromScene((start + end) / 2))
+        self.assertEqual(scene.step.station, Station.STOVE)
 
         recipe.open_station("boiling")
         scene.set_heat(HeatLevel.HIGH)
@@ -315,7 +340,7 @@ class LoginUiTests(unittest.TestCase):
         self.assertEqual(scene.step.station, Station.MIXING)
 
     def test_sign_out_drops_session_and_emits_signal(self):
-        page = UserWindow(self.session)
+        page = UserWindow(self.session, self.client)
         events = []
         page.signed_out.connect(lambda: events.append(True))
         page._sign_out()
