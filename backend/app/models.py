@@ -57,6 +57,12 @@ class Role(str, enum.Enum):
     user = "user"
 
 
+class SeedHistory(Base):
+    __tablename__ = "seed_history"
+
+    seed_key: Mapped[str] = mapped_column(String(100), primary_key=True)
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -112,6 +118,7 @@ class Challenge(Base):
 
 class Attempt(Base):
     __tablename__ = "attempts"
+    __table_args__ = (UniqueConstraint("user_id", "request_hash", name="uq_attempt_user_request"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -125,6 +132,8 @@ class Attempt(Base):
     passed: Mapped[bool] = mapped_column(Boolean, default=False)
     feedback_json: Mapped[str | None] = mapped_column(Text)
     actions_log_json: Mapped[str | None] = mapped_column(Text)
+    request_hash: Mapped[str | None] = mapped_column(String(64))
+    result_json: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True
     )

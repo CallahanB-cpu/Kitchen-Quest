@@ -108,6 +108,8 @@ class GameplayEngineTests(unittest.TestCase):
     def test_perfect_cooking_attempt_scoring(self):
         sim = KitchenSimulator(self.soup_challenge)
         # Execute steps according to recipe
+        # The simulator advances cooking immediately; allow that time in the log.
+        sim.start_time -= 10
         # Step 1: Prep tomato
         tomato = [i for i in sim.pantry_items if i.name == "Tomato"][0]
         sim.move_ingredient(tomato.id, Station.PREP)

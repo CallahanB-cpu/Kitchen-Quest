@@ -1,17 +1,27 @@
+import json
+
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from gameplay.engine import ProgressionManager
 
-from . import auth, database, gameplay_service, models, schemas
+from . import auth, gameplay_service, models, schemas
 from .database import get_db
 from .security import get_current_user, require_admin
 
 app = FastAPI(title="Kitchen Quest API")
 
-# Ensure database tables exist
-models.Base.metadata.create_all(bind=database.engine)
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(_, exc):
+    # Omit raw inputs, including passwords and non-JSON numeric values.
+    return JSONResponse(status_code=422, content={"detail": [
+        {"loc": error["loc"], "msg": error["msg"], "type": error["type"]}
+        for error in exc.errors()
+    ]})
 
 app.include_router(auth.router)
 
@@ -88,6 +98,35 @@ def delete_recipe(recipe_id: int, db: Session = Depends(get_db), _: models.User 
         raise HTTPException(status_code=404, detail="Recipe not found")
     db.delete(recipe)
     db.commit()
+
+
+@app.put("/api/recipes/{recipe_id}", response_model=schemas.RecipeOut)
+def update_recipe(recipe_id: int, payload: schemas.RecipeCreate, db: Session = Depends(get_db), _: models.User = Depends(require_admin)):
+    recipe = db.get(models.Recipe, recipe_id)
+    if recipe is None:
+        raise HTTPException(status_code=404, detail="Recipe not found")
+    existing = db.scalar(select(models.Recipe).where(
+        func.lower(models.Recipe.title) == payload.title.lower(), models.Recipe.id != recipe_id,
+    ))
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="A recipe with this title already exists")
+    names = [item.name.lower() for item in payload.ingredients]
+    if len(names) != len(set(names)):
+        raise HTTPException(status_code=422, detail="Duplicate ingredient in recipe")
+    recipe.title = payload.title
+    recipe.description = payload.description
+    recipe.instructions = payload.instructions
+    recipe.servings = payload.servings
+    recipe.ingredients.clear()
+    db.flush()
+    for item in payload.ingredients:
+        ingredient = db.scalar(select(models.Ingredient).where(models.Ingredient.name == item.name.lower()))
+        if ingredient is None:
+            ingredient = models.Ingredient(name=item.name.lower())
+        recipe.ingredients.append(models.RecipeIngredient(ingredient=ingredient, quantity=item.quantity, unit=item.unit))
+    db.commit()
+    db.refresh(recipe)
+    return recipe
 
 
 # ==========================================
@@ -178,6 +217,7 @@ def get_progress(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
+    gameplay_service.seed_default_challenges(db)
     prog = gameplay_service.get_user_progress(db, current_user.id)
     level, title, base_xp, next_xp = ProgressionManager.get_level_info(prog.total_xp)
 
@@ -187,7 +227,11 @@ def get_progress(
         .order_by(models.ChallengeProgress.challenge_id)
     ).all()
 
-    return schemas.UserProgressOut(
+    catalog = db.scalars(select(models.Challenge)).all()
+    unlocked = [c for c in catalog if level >= gameplay_service.required_level(c.difficulty)]
+    skills = sorted({s["required_action"] for c in unlocked for s in json.loads(c.steps_json)})
+
+    result = schemas.UserProgressOut(
         user_id=current_user.id,
         total_xp=prog.total_xp,
         current_level=level,
@@ -197,4 +241,8 @@ def get_progress(
         completed_challenges_count=sum(1 for r in rows if r.completed),
         total_stars=sum(r.best_stars for r in rows if r.completed),
         challenges=[schemas.ChallengeProgressOut.model_validate(r) for r in rows],
+        unlocked_challenge_ids=[c.id for c in unlocked],
+        unlocked_skills=skills,
     )
+    db.commit()
+    return result

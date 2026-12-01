@@ -37,8 +37,13 @@ class ApiClient:
         self.base_url = (
             base_url or os.environ.get("KITCHEN_QUEST_API_URL", "http://localhost:8000")
         ).strip().rstrip("/")
-        parts = urlsplit(self.base_url)
-        if parts.scheme not in ("http", "https") or not parts.hostname or parts.query or parts.fragment or parts.username or parts.password:
+        try:
+            parts = urlsplit(self.base_url)
+            parts.port
+        except ValueError:
+            raise ApiError("Set KITCHEN_QUEST_API_URL to a valid HTTP or HTTPS server URL.") from None
+        if (parts.scheme not in ("http", "https") or not parts.hostname
+                or parts.query or parts.fragment or parts.username or parts.password):
             raise ApiError("Set KITCHEN_QUEST_API_URL to a valid HTTP or HTTPS server URL.")
         self.timeout = timeout
         self.local_service = LocalGameService()
@@ -69,6 +74,14 @@ class ApiClient:
                     409: "A challenge with this title already exists.",
                     422: "The server rejected the challenge data. Check the fields and try again.",
                 })
+            if path.startswith("/api/recipes"):
+                messages.update({404: "That recipe was not found.",
+                                 409: "A recipe with this title already exists.",
+                                 422: "Check the recipe names, quantities, units, and servings."})
+            if path.endswith("/attempts"):
+                messages.update({403: "Reach the required chef level to unlock this recipe.",
+                                 409: "This attempt could not be saved. Please retry.",
+                                 422: "This attempt has invalid actions or timing and could not be saved."})
             with exc:
                 message = messages.get(exc.code, f"The server could not complete the request (HTTP {exc.code}). Please try again.")
             raise ApiError(message) from None
@@ -85,7 +98,8 @@ class ApiClient:
     @staticmethod
     def _profile(data):
         if (
-            type(data.get("id")) is not int
+            not isinstance(data, dict)
+            or type(data.get("id")) is not int
             or not isinstance(data.get("username"), str)
             or not data["username"]
             or data.get("role") not in ("user", "admin")
@@ -99,8 +113,10 @@ class ApiClient:
             body=urlencode({"username": username, "password": password}).encode("utf-8"),
             content_type="application/x-www-form-urlencoded",
         )
-        token = data.get("access_token")
-        if not isinstance(token, str) or not token or data.get("token_type", "").lower() != "bearer":
+        token = data.get("access_token") if isinstance(data, dict) else None
+        token_type = data.get("token_type") if isinstance(data, dict) else None
+        if (not isinstance(token, str) or not token or not isinstance(token_type, str)
+                or token_type.lower() != "bearer"):
             raise ApiError("The server returned an invalid sign-in response.")
         profile = self._profile(self._request("GET", "/api/auth/me", token=token))
         if profile.role != role:
@@ -148,6 +164,23 @@ class ApiClient:
             content_type="application/json",
             token=token,
         )
+
+    def get_recipes(self, token):
+        data = self._request("GET", "/api/recipes", token=token)
+        if not isinstance(data, list):
+            raise ApiError("The server returned an unexpected recipe list.")
+        return data
+
+    def create_recipe(self, data, token):
+        return self._request("POST", "/api/recipes", token=token,
+                             body=json.dumps(data).encode(), content_type="application/json")
+
+    def update_recipe(self, recipe_id, data, token):
+        return self._request("PUT", f"/api/recipes/{recipe_id}", token=token,
+                             body=json.dumps(data).encode(), content_type="application/json")
+
+    def delete_recipe(self, recipe_id, token):
+        self._request("DELETE", f"/api/recipes/{recipe_id}", token=token, allow_empty=True)
 
     def update_challenge(self, challenge_id: int, data: dict[str, Any], token: str) -> dict[str, Any]:
         """Admin only: update the given fields of a challenge."""

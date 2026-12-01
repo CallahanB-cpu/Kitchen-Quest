@@ -2,7 +2,9 @@
 
 from typing import Any
 
-from gameplay.engine import CookingEvaluator, ProgressionManager
+from gameplay.engine import CookingEvaluator, ProgressionManager, required_level, challenge_skills
+import hashlib
+import json
 from gameplay.models import (
     ActionType,
     PlayerActionRecord,
@@ -18,6 +20,7 @@ class LocalGameService:
         self.current_level: int = 1
         self.rank_title: str = "Prep Cook"
         self.completed_attempts: list[dict[str, Any]] = []
+        self.saved_results = {}
 
     def get_challenges(self) -> list[dict[str, Any]]:
         results = []
@@ -29,6 +32,8 @@ class LocalGameService:
             best_score = max((a["accuracy_score"] for a in attempts), default=0.0)
             d["best_stars"] = best_stars
             d["best_score"] = best_score
+            d.update(required_level=required_level(c.difficulty),
+                     unlocked=self.current_level >= required_level(c.difficulty), skills=challenge_skills(c))
             results.append(d)
         return results
 
@@ -40,6 +45,8 @@ class LocalGameService:
         attempts = [a for a in self.completed_attempts if a["challenge_id"] == c.id]
         d["best_stars"] = max((a["stars"] for a in attempts), default=0)
         d["best_score"] = max((a["accuracy_score"] for a in attempts), default=0.0)
+        d.update(required_level=required_level(c.difficulty),
+                 unlocked=self.current_level >= required_level(c.difficulty), skills=challenge_skills(c))
         return d
 
     def submit_attempt(
@@ -51,6 +58,12 @@ class LocalGameService:
         challenge = get_challenge_by_id(challenge_id)
         if not challenge:
             raise ValueError("Challenge not found")
+        request_hash = hashlib.sha256(json.dumps([challenge_id, actions_data, time_taken_seconds],
+                                                 sort_keys=True, allow_nan=False).encode()).hexdigest()
+        if request_hash in self.saved_results:
+            return self.saved_results[request_hash]
+        if self.current_level < required_level(challenge.difficulty):
+            raise ValueError("Reach the required chef level to unlock this challenge")
 
         domain_actions: list[PlayerActionRecord] = []
         for a in actions_data:
@@ -64,8 +77,8 @@ class LocalGameService:
                         parameters=a.get("parameters", {}),
                     )
                 )
-            except Exception:
-                continue
+            except (KeyError, ValueError, TypeError):
+                raise ValueError("Invalid cooking action") from None
 
         evaluator = CookingEvaluator()
         result = evaluator.evaluate(
@@ -81,13 +94,16 @@ class LocalGameService:
 
         attempt_dict = result.to_dict()
         self.completed_attempts.append(attempt_dict)
+        self.saved_results[request_hash] = attempt_dict
         return attempt_dict
 
     def get_progress(self) -> dict[str, Any]:
         lvl, title, base_xp, next_xp = ProgressionManager.get_level_info(self.total_xp)
         passed = [a for a in self.completed_attempts if a["passed"]]
         unique_challenges = len(set(a["challenge_id"] for a in passed))
-        total_stars = sum(a["stars"] for a in passed)
+        total_stars = sum(max((a["stars"] for a in passed if a["challenge_id"] == c.id), default=0)
+                          for c in get_default_challenges())
+        unlocked = [c for c in get_default_challenges() if lvl >= required_level(c.difficulty)]
 
         return {
             "user_id": self.user_id,
@@ -98,5 +114,7 @@ class LocalGameService:
             "next_level_xp": next_xp,
             "completed_challenges_count": unique_challenges,
             "total_stars": total_stars,
+            "unlocked_challenge_ids": [c.id for c in unlocked],
+            "unlocked_skills": sorted({skill for c in unlocked for skill in challenge_skills(c)}),
         }
 

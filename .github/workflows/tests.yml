@@ -1,0 +1,70 @@
+name: Tests
+
+on:
+  push:
+    branches: [main, KIT-1-test-jira-integration, gameplay-logic]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-and-ui:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONPATH: backend
+      DATABASE_URL: 'sqlite:///:memory:'
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.13.11'
+          python-version: '3.11'
+          enable-cache: true
+      - name: Install Qt system libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libopengl0 libxkbcommon0 libdbus-1-3
+      - run: uv sync --locked --group backend --group dev
+      - name: Gameplay and API checks
+        run: uv run --locked --group backend --group dev coverage run --source=backend,frontend -m unittest discover -s tests -v
+      - name: Desktop and HTTP client checks
+        run: uv run --locked --group backend --group dev coverage run --append --source=backend,frontend -m unittest discover -s frontend/tests -v
+      - name: Write coverage report
+        run: uv run --locked --group backend --group dev coverage xml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.os }}
+          path: coverage.xml
+
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: kitchen_quest
+          POSTGRES_PASSWORD: test-password
+          POSTGRES_DB: kitchen_quest_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U kitchen_quest -d kitchen_quest_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PYTHONPATH: backend
+      DATABASE_URL: 'sqlite:///:memory:'
+      KITCHEN_QUEST_TEST_DATABASE_URL: 'postgresql+psycopg://kitchen_quest:test-password@127.0.0.1:5432/kitchen_quest_test'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.13.11'
+          python-version: '3.11'
+          enable-cache: true
+      - run: uv sync --locked --group backend --group dev
+      - name: PostgreSQL migrations and API checks
+        run: uv run --locked --group backend --group dev python -m unittest tests.test_postgres -v

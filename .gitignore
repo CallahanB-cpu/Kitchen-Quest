@@ -5,3 +5,6 @@ __pycache__/
 *.db
 .idea/
 .DS_Store
+.coverage*
+coverage.xml
+htmlcov/

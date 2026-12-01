@@ -4,10 +4,18 @@ import sys
 
 if __package__:
     from .api_client import ApiClient, ApiError, Profile, Session
-    from .kitchen_ui import CookingStationWidget, KitchenHubWidget
+    from .kitchen.recipe import RecipeKitchen
+    from .kitchen_ui import KitchenHubWidget, ResultsDialog
+    from .admin_ui import AdminHubWidget
+    from .async_requests import RequestRunner
 else:
     from api_client import ApiClient, ApiError, Profile, Session
-    from kitchen_ui import CookingStationWidget, KitchenHubWidget
+    from kitchen.recipe import RecipeKitchen
+    from kitchen_ui import KitchenHubWidget, ResultsDialog
+    from admin_ui import AdminHubWidget
+    from async_requests import RequestRunner
+
+from gameplay.models import AttemptResult
 
 from PySide6.QtCore import Qt, QSettings, QThread, Signal
 from PySide6.QtGui import QColor, QPainter, QPixmap
@@ -527,22 +535,33 @@ class UserWindow(QMainWindow):
         self.setStyleSheet(PAGE_STYLE)
         self.session = session
         self.client = client or ApiClient()
+        self.tasks = RequestRunner(self)
+        self.tasks.busy_changed.connect(self._saving_changed)
+        self.tasks.settled.connect(self._finish_close)
+        self._closing = False
+        self._signing_out = False
+        self._pending_attempt = None
+        self.retry_save = QPushButton("Retry saving result")
+        self.retry_save.clicked.connect(self._save_attempt)
+        self.retry_save.hide()
+        self.statusBar().addPermanentWidget(self.retry_save)
 
         self.stack = QStackedWidget()
-        self.hub = KitchenHubWidget(
-            username=session.profile.username,
-            user_id=session.profile.id,
-            api_client=self.client,
-            token=session.access_token,
-        )
-        self.hub.challenge_selected.connect(self._start_cooking)
+        if session.profile.role == ADMIN:
+            self.hub = AdminHubWidget(session.profile.username, self.client, session.access_token)
+        else:
+            self.hub = KitchenHubWidget(
+                username=session.profile.username, user_id=session.profile.id,
+                api_client=self.client, token=session.access_token,
+            )
+            self.hub.challenge_selected.connect(self._start_cooking)
         self.hub.signout_requested.connect(self._sign_out)
+        self.hub.tasks.settled.connect(self._finish_close)
         self.stack.addWidget(self.hub)
         self.setCentralWidget(self.stack)
 
     def _start_cooking(self, challenge):
-        station_widget = CookingStationWidget(challenge)
-        # The action list lives on the simulator, not on the AttemptResult the widget emits.
+        station_widget = RecipeKitchen(challenge)
         station_widget.cooking_finished.connect(
             lambda res, w=station_widget: self._on_cooking_done(
                 challenge.id, res, list(w.sim.action_history)
@@ -553,22 +572,54 @@ class UserWindow(QMainWindow):
         self.stack.setCurrentWidget(station_widget)
 
     def _on_cooking_done(self, challenge_id: int, result, action_history):
-        """Save the finished recipe to the backend right away (XP, level, best stars)."""
-        if self.session and self.client:
-            try:
-                self.client.submit_attempt(
-                    challenge_id=challenge_id,
-                    actions_data=[a.to_dict() for a in action_history],
-                    time_taken_seconds=result.time_taken_seconds,
-                    token=self.session.access_token,
-                )
-            except ApiError as exc:
-                QMessageBox.warning(self, "Progress not saved", f"{exc}\n\nThis result was not saved to your account.")
-            except Exception:
-                QMessageBox.warning(self, "Progress not saved", "Something went wrong while saving your result. It was not saved to your account.")
-        self._return_to_hub()
+        self._pending_attempt = dict(challenge_id=challenge_id,
+                                     actions_data=[a.to_dict() for a in action_history],
+                                     time_taken_seconds=result.time_taken_seconds,
+                                     token=self.session.access_token)
+        self._save_attempt()
+
+    def _save_attempt(self):
+        if self._pending_attempt and self.session:
+            payload = self._pending_attempt
+            self.tasks.start(lambda: self.client.submit_attempt(**payload), self._attempt_saved, self._save_failed)
+
+    def _saving_changed(self, busy):
+        self.stack.currentWidget().setEnabled(not busy)
+        self.retry_save.setEnabled(not busy)
+        if busy:
+            self.retry_save.hide()
+            self.statusBar().showMessage("Saving your dish...")
+
+    def _attempt_saved(self, data):
+        try:
+            result = AttemptResult(**data)
+        except (TypeError, ValueError):
+            self._save_failed("The server returned an invalid result. Retry to retrieve your saved result.")
+            return
+        self._pending_attempt = None
+        self.retry_save.hide()
+        self.statusBar().clearMessage()
+        if not self._closing:
+            ResultsDialog(result, self).exec()
+            self._return_to_hub()
+
+    def _save_failed(self, message):
+        self.statusBar().showMessage(f"Progress not saved: {message}")
+        self.retry_save.show()
+        if self._closing:
+            # A failed in-flight save must remain available for retry.
+            self._closing = self._signing_out = False
+            self.hub._closing = False
+            QMessageBox.warning(self, "Progress not saved", message + "\nYour dish is still available. Retry saving before closing.")
 
     def _return_to_hub(self):
+        if self.tasks.busy:
+            return
+        if self._pending_attempt:
+            if QMessageBox.question(self, "Unsaved dish", "Leave this dish without saving its result?") != QMessageBox.StandardButton.Yes:
+                return
+            self._pending_attempt = None
+            self.retry_save.hide()
         cur = self.stack.currentWidget()
         if cur != self.hub:
             self.stack.removeWidget(cur)
@@ -577,13 +628,32 @@ class UserWindow(QMainWindow):
         self.stack.setCurrentWidget(self.hub)
 
     def _sign_out(self):
-        self.session = None
-        self.signed_out.emit()
+        self._signing_out = True
         self.close()
 
     def closeEvent(self, event):
+        if self.tasks.busy or self.hub.tasks.busy:
+            self._closing = True
+            self.hub._closing = True
+            self.statusBar().showMessage("Finishing the current request before closing...")
+            event.ignore()
+            return
+        if self._pending_attempt and QMessageBox.question(self, "Unsaved dish", "Close without saving this dish?") != QMessageBox.StandardButton.Yes:
+            self._closing = self._signing_out = False
+            event.ignore()
+            return
+        current = self.stack.currentWidget()
+        if isinstance(current, RecipeKitchen):
+            current.stop()
         self.session = None
+        self._closing = self.hub._closing = True
+        if self._signing_out:
+            self.signed_out.emit()
         super().closeEvent(event)
+
+    def _finish_close(self):
+        if self._closing and not self.tasks.busy and not self.hub.tasks.busy:
+            self.close()
 
 def main():
     app = QApplication(sys.argv)
