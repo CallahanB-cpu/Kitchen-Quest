@@ -42,8 +42,9 @@ STATIONS = {
         'accent': P['blue'],
         'xp': 30,
         'tip': 'Bubbles mean the water is working for you. Nice simmer!',
-        'hint': 'Set High heat and wait for a rolling boil. Then gently add three '
-                'portions and let the cook meter fill.',
+        'hint': 'Set High heat and wait for a rolling boil. Drag each of the three '
+                'portions slowly from the tray into the marked area. Turn the heat off '
+                'when the cook meter reaches 100%.',
         'safety': 'Turn pot handles inward. Add food only once the water is bubbling.',
         'icon': '🍲',
     },

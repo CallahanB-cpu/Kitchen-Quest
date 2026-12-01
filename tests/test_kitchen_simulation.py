@@ -16,6 +16,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from frontend.kitchen.pantry_dialog import PantryDialog
+from frontend.kitchen.stations.boiling import DROP_ZONE, FOOD_TRAY
 from frontend.kitchen.theme import STATIONS
 from frontend.kitchen.window import TOTAL_XP, KitchenWindow
 
@@ -102,7 +103,7 @@ class KitchenSimulationTests(unittest.TestCase):
             if station == 'boiling':
                 page.scene.set_heat(2)
                 page.scene.advance(3)
-                page.scene.add_vegetable()
+                self.lower_portion(page)
             elif station == 'sizzling':
                 page.scene.add_ingredient()
             self.assertFalse(page.grab().isNull())
@@ -166,47 +167,68 @@ class KitchenSimulationTests(unittest.TestCase):
                          pos=view.mapFromScene(scene.cut_target))
         self.assertEqual(scene.slices, 2)
 
-    def test_boiling_painted_buttons_are_clickable(self):
-        page = self.window.open_station('boiling')
-        scene = page.scene
+    def lower_portion(self, page, slowly=True):
         view = page.view
-        add = view.mapFromScene(scene.scene_buttons()['add'].center())
-        QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=add)
-        APP.processEvents()
+        start = FOOD_TRAY.center()
+        end = DROP_ZONE.center()
+        QTest.mousePress(view.viewport(), Qt.MouseButton.LeftButton, pos=view.mapFromScene(start))
+        if slowly:
+            for step in range(1, 13):
+                page.scene.advance(0.1)
+                point = start + (end - start) * (step / 12)
+                QTest.mouseMove(view.viewport(), view.mapFromScene(point))
+        QTest.mouseRelease(view.viewport(), Qt.MouseButton.LeftButton, pos=view.mapFromScene(end))
+
+    def test_boiling_rejects_early_and_fast_drops(self):
+        page = self.window.open_station('boiling', focus=False)
+        scene = page.scene
+        self.lower_portion(page, slowly=False)
         self.assertEqual(scene.ingredients, 0)
         self.assertIn('rolling boil', scene._toast)
-        high = view.mapFromScene(scene.scene_buttons()['high'].center())
-        QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=high)
+
+        high = page.view.mapFromScene(scene.scene_buttons()['high'].center())
+        QTest.mouseClick(page.view.viewport(), Qt.MouseButton.LeftButton, pos=high)
         self.assertEqual(scene.heat, 2)
         scene.advance(3)
-        self.assertTrue(scene.is_boiling)
-        self.assertIn('splashes', scene._toast)
-        QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=add)
-        self.assertEqual(scene.ingredients, 1)
+        self.lower_portion(page, slowly=False)
+        self.assertEqual(scene.ingredients, 0)
+        self.assertIn('Splash!', scene._toast)
+        self.assertTrue(scene.splashes)
 
-    # -- boiling ----------------------------------------------------------
-    def test_boiling_requires_all_portions_and_heat(self):
+        scene.advance(1)
+        self.lower_portion(page)
+        self.assertEqual(scene.ingredients, 1)
+        self.assertIn('No splash', scene._toast)
+        self.assertEqual(scene.splashes, [])
+
+    def test_boiling_requires_all_portions_and_shutting_off_heat(self):
         page = self.window.open_station('boiling', focus=False)
         scene = page.scene
         scene.set_heat(2)
         scene.advance(3)
-        scene.add_vegetable(announce=False)
+        self.lower_portion(page)
         scene.advance(30)
         self.assertFalse(scene.done)
         self.assertLessEqual(scene.cook, 0.92)
 
         scene.set_heat(0)
         scene.advance(1)
-        scene.add_vegetable(announce=False)
+        self.lower_portion(page)
         self.assertEqual(scene.ingredients, 1)
         scene.set_heat(2)
-        scene.advance(1)
+        scene.advance(2)
         for _ in range(2):
-            scene.add_vegetable(announce=False)
+            self.lower_portion(page)
         scene.advance(10)
 
-        self.assertTrue(scene.done)
+        self.assertFalse(scene.done)
         self.assertAlmostEqual(scene.cook, 1.0)
+        self.assertIn('Turn heat off', page.status.text())
+        self.assertEqual(self.window.xp_value, 0)
+        off = page.view.mapFromScene(scene.scene_buttons()['off'].center())
+        QTest.mouseClick(page.view.viewport(), Qt.MouseButton.LeftButton, pos=off)
+        self.assertEqual(scene.heat, 0)
+        self.assertTrue(scene.done)
         self.assertEqual(self.window.xp_value, STATIONS['boiling']['xp'])
         self.assertTrue(self.window.scene.station_items['boiling'].done)
         self.assertIn('Complete', page.status.text())
@@ -249,8 +271,9 @@ class KitchenSimulationTests(unittest.TestCase):
         boiling.scene.set_heat(2)
         boiling.scene.advance(3)
         for _ in range(3):
-            boiling.scene.add_vegetable(announce=False)
+            self.lower_portion(boiling)
         boiling.scene.advance(30)
+        boiling.scene.on_button('off')
 
         sizzling = self.window.open_station('sizzling')
         sizzling.scene.add_ingredient()

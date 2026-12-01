@@ -20,6 +20,11 @@ POT_CENTER = QPointF(420, 420)
 PORTION_POSITIONS = (QPointF(370, 342), QPointF(424, 348), QPointF(474, 340))
 
 NEEDED_PORTIONS = len(PORTION_POSITIONS)
+FOOD_TRAY = QRectF(382, 202, 76, 48)
+LOWER_GUIDE = QRectF(395, FOOD_TRAY.bottom(), 50, 88)
+DROP_ZONE = QRectF(395, WATER.top(), 50, 35)
+LOWER_SPEED = 120  # Scene units per second.
+MOVE_ALLOWANCE = 24  # Tolerate pointer events arriving in batches.
 
 
 class BoilingScene(StationScene):
@@ -46,6 +51,11 @@ class BoilingScene(StationScene):
         self.bubbles.clear()
         self.splashes.clear()
         self._spawn = 0.0
+        self.drag_pos = None
+        self._drag_offset = QPointF()
+        self._drag_time = 0.0
+        self._move_budget = MOVE_ALLOWANCE
+        self._too_fast = False
         self.progress.emit(self.progress_text())
 
     @property
@@ -54,6 +64,8 @@ class BoilingScene(StationScene):
 
     @property
     def water_status(self):
+        if not self.done and self.cook >= 1:
+            return 'Turn heat off'
         if self.is_boiling:
             return 'Rolling boil'
         if self.heat:
@@ -67,42 +79,94 @@ class BoilingScene(StationScene):
     # -- controls ---------------------------------------------------------
     def scene_buttons(self):
         return {
-            'add': QRectF(742, 420, 196, 60),
             'off': QRectF(742, 190, 196, 46),
             'med': QRectF(742, 246, 196, 46),
             'high': QRectF(742, 302, 196, 46),
         }
 
     def on_button(self, name):
-        if name == 'add':
-            self.add_vegetable()
-        elif name in ('off', 'med', 'high'):
+        if name in ('off', 'med', 'high'):
             self.set_heat({'off': 0, 'med': 1, 'high': 2}[name])
-            self.toast(f'Heat set to {HEAT_NAMES[self.heat]}', P['blue_dark'], 1.4)
         else:
             super().on_button(name)
 
     def set_heat(self, level):
-        self.heat = max(0, min(2, level))
-        self.progress.emit(self.progress_text())
+        if self.done:
+            return
+        if level == 0 and self.cook >= 1:
+            self.heat = 0
+            self.bubbles.clear()
+            self.toast('Heat off. The food is ready!', P['blue_dark'])
+            self.set_complete()
+            return
+        if self.cook < 1:
+            self.heat = level
+            if level == 0:
+                self.drag_pos = None
+            self.progress.emit(self.progress_text())
+            self.toast(f'Heat set to {HEAT_NAMES[level]}', P['blue_dark'], 1.4)
 
-    def add_vegetable(self, announce=True):
-        if self.done or self.ingredients >= NEEDED_PORTIONS:
-            return
+    def stop(self):
+        super().stop()
+        self.drag_pos = None
+
+    def on_press(self, pos, event):
+        if (event.button() != Qt.MouseButton.LeftButton or not FOOD_TRAY.contains(pos)
+                or self.ingredients >= NEEDED_PORTIONS):
+            return False
         if not self.is_boiling:
-            if announce:
-                self.toast('Wait for a rolling boil before adding food.', P['blue_dark'])
+            self.toast('Wait for a rolling boil before adding food.', P['blue_dark'])
+            return True
+        self.drag_pos = FOOD_TRAY.center()
+        self._drag_offset = self.drag_pos - pos
+        self._drag_time = self.elapsed
+        self._move_budget = MOVE_ALLOWANCE
+        self._too_fast = False
+        self.update()
+        return True
+
+    def on_move(self, pos, event):
+        if self.drag_pos is None:
             return
-        position = PORTION_POSITIONS[self.ingredients]
+        point = pos + self._drag_offset
+        # Measure downward motion along the approach, including fast jumps
+        # straight from the tray into the pot.
+        distance = max(0.0, min(point.y(), WATER.top()) -
+                       min(self.drag_pos.y(), WATER.top()))
+        self._move_budget = min(MOVE_ALLOWANCE, self._move_budget +
+                                LOWER_SPEED * (self.elapsed - self._drag_time))
+        self._move_budget -= distance
+        if self._move_budget < 0:
+            self._too_fast = True
+        self.drag_pos = point
+        self._drag_time = self.elapsed
+        self.update()
+
+    def on_release(self, pos, event):
+        if self.drag_pos is None or event.button() != Qt.MouseButton.LeftButton:
+            return
+        self.on_move(pos, event)
+        point, self.drag_pos = self.drag_pos, None
+        if not DROP_ZONE.contains(point):
+            self.toast('Release the food in the marked area on the water.',
+                       P['blue_dark'])
+        elif self._too_fast:
+            for _ in range(14):
+                self.splashes.append({
+                    'x': point.x() + random.uniform(-12, 12), 'y': WATER.center().y(),
+                    'vx': random.uniform(-100, 100), 'vy': random.uniform(-220, -100),
+                    'life': 0.9, 'max': 0.9,
+                })
+            self.toast('Splash! Try again and lower the food more slowly.',
+                       P['coral_dark'], 3.0)
+        else:
+            self._add_portion()
+        self.update()
+
+    def _add_portion(self):
         self.ingredients += 1
-        self.splashes.append({
-            'x': position.x(), 'y': WATER.center().y(),
-            'vx': random.uniform(-45, 45), 'vy': random.uniform(-120, -60),
-            'life': 0.6, 'max': 0.6,
-        })
-        if announce:
-            self.toast(f"{self.ingredient['name']} added  ·  {self.ingredients}/{NEEDED_PORTIONS}",
-                       P['blue_dark'], 1.6)
+        self.toast(f"{self.ingredient['name']} lowered safely. No splash!",
+                   P['blue_dark'], 2.0)
         self.progress.emit(self.progress_text())
 
     # -- simulation -------------------------------------------------------
@@ -112,6 +176,7 @@ class BoilingScene(StationScene):
 
         previous_status = self.progress_text()
         was_boiling = self.is_boiling
+        was_cooked = self.cook >= 1
         if not self.done:
             self.water = min(1.0, max(0.0, self.water + WATER_RATE[self.heat] * dt))
             if self.is_boiling and not was_boiling and self.ingredients < NEEDED_PORTIONS:
@@ -126,9 +191,9 @@ class BoilingScene(StationScene):
         if self.progress_text() != previous_status:
             self.progress.emit(self.progress_text())
 
-        if not self.done and self.cook >= 1.0:
-            self.toast('Comforting and hot! Lunch is ready.', P['coral_dark'], 3.0)
-            self.set_complete()
+        if not was_cooked and self.cook >= 1:
+            self.toast('Cooking is done. Turn the heat off before serving.',
+                       P['blue_dark'], 4.0)
 
         # New bubbles rise faster with more heat.
         if self.is_boiling:
@@ -163,6 +228,7 @@ class BoilingScene(StationScene):
         self.paint_splashes(p)
         self.paint_cook_card(p)
         self.paint_controls(p)
+        self.paint_food_tray(p)
 
     def paint_flames(self, p):
         if not self.heat:
@@ -338,18 +404,38 @@ class BoilingScene(StationScene):
         labels = {'off': 'Off', 'med': 'Medium', 'high': 'High'}
         for name in ('off', 'med', 'high'):
             level = {'off': 0, 'med': 1, 'high': 2}[name]
-            selected = self.heat == level
+            selected = self.heat == level or (level == 0 and self.cook >= 1)
             color = self.cfg['accent'] if selected else '#F3E5D2'
             self.paint_button(p, self.scene_buttons()[name], labels[name], color,
-                              hovered=self.is_hover(name), enabled=not self.done)
+                              hovered=self.is_hover(name), enabled=not self.done and (level == 0 or self.cook < 1))
 
-        add_enabled = self.is_boiling and self.ingredients < NEEDED_PORTIONS and not self.done
-        self.paint_button(p, self.scene_buttons()['add'], f"Add {self.ingredient['name'].lower()}",
-                          P['yellow'], hovered=self.is_hover('add'),
-                          enabled=add_enabled, icon=self.ingredient_key,
-                          sub=f'{self.ingredients} / {NEEDED_PORTIONS} in the pot')
+        p.setPen(QColor(P['ink']))
+        p.setFont(font(10, True))
+        p.drawText(QRectF(744, 389, 192, 82),
+                   Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+                   'Turn the heat off before serving.' if self.cook >= 1 else
+                   'Drag the food slowly into the marked area.' if self.is_boiling else
+                   'Wait for a rolling boil before adding food.')
 
-        p.setPen(QColor(P['muted']))
-        p.setFont(font(8))
-        p.drawText(QRectF(736, 484, 208, 18), Qt.AlignmentFlag.AlignCenter,
-                   self.water_status)
+    def paint_food_tray(self, p):
+        if self.ingredients >= NEEDED_PORTIONS:
+            return
+        if self.is_boiling:
+            p.setPen(QPen(QColor('#435E68'), 2, Qt.PenStyle.DashLine))
+            p.setBrush(QColor(255, 255, 255, 70))
+            p.drawRoundedRect(LOWER_GUIDE, 10, 10)
+            p.setBrush(QColor(141, 206, 180, 140))
+            p.drawRoundedRect(DROP_ZONE, 10, 10)
+
+        p.setPen(QPen(QColor('#DACBB8'), 2))
+        p.setBrush(QColor('#FFF9F0'))
+        p.drawRoundedRect(FOOD_TRAY, 12, 12)
+        if self.drag_pos is not None:
+            point = self.drag_pos
+            if self._too_fast:
+                p.setPen(QPen(QColor(P['coral_dark']), 3))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawEllipse(point, 22, 22)
+        else:
+            point = FOOD_TRAY.center()
+        draw_ingredient(p, point, self.ingredient_key, size=0.72)

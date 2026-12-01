@@ -130,8 +130,10 @@ class StationScene(QGraphicsScene):
                 self._pressed_button = name
                 self.update()
                 return
-        self.on_press(pos, e)
-        super().mousePressEvent(e)
+        if self.on_press(pos, e):
+            e.accept()
+        else:
+            super().mousePressEvent(e)
 
     def mouseMoveEvent(self, e):
         self._mouse = QPointF(e.scenePos())
@@ -160,7 +162,7 @@ class StationScene(QGraphicsScene):
             self.back_requested.emit()
 
     def on_press(self, pos, event):
-        """Subclass hook."""
+        """Return true to accept the press and track its drag."""
 
     def on_move(self, pos, event):
         """Subclass hook."""
