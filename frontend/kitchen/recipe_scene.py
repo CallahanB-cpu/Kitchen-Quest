@@ -16,8 +16,6 @@ from .equipment import (BOARD_SURFACE, BOWL_BOUNDS, PAN_SURFACE, PLATE_BOUNDS,
 from .gestures import BowlMotion
 from .ingredients import PANTRY, draw_ingredient
 from .scene import STATION_LABELS, StationItem
-from .stations.boiling import LOWER_SPEED, MOVE_ALLOWANCE
-from .stations.sizzling import GOLDEN
 from .theme import P, font
 
 ROOMS = {
@@ -46,6 +44,9 @@ MIX_RING = SURFACES['mixing'].adjusted(60, 19, -60, -19)
 SEASON_AREA = QRectF(766, 516, 180, 46)
 PANTRY_DROP = QRectF(35, 520, 273, 48)
 ROWS_PER_PAGE = 8
+LOWER_SPEED = 120  # Scene units per second
+MOVE_ALLOWANCE = 24  # Tolerate pointer events arriving in batches
+GOLDEN = (0.55, 0.80)
 
 PREP_COUNTS = {
     ActionType.SLICE: 3, ActionType.CHOP: 4, ActionType.DICE: 6, ActionType.MINCE: 7,
