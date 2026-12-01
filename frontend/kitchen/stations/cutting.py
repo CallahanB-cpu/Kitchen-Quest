@@ -100,7 +100,8 @@ class CuttingScene(StationScene):
         self.paint_board(p)
         self.paint_produce(p)
         self.paint_slices(p)
-        self.paint_knife(p)
+        if not self.done:
+            self.paint_knife(p)
         self.paint_particles(p)
         self.paint_score(p)
 

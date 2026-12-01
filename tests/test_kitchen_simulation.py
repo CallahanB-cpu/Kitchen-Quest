@@ -127,6 +127,7 @@ class KitchenSimulationTests(unittest.TestCase):
         page = self.window.open_station('cutting')
         scene = page.scene
         self.assertIn('0 / 5', page.status.text())
+        self.assertEqual(page.view.cursor().shape(), Qt.CursorShape.BlankCursor)
         for _ in range(5):
             scene.chop(scene.cut_target)
         APP.processEvents()
@@ -138,6 +139,12 @@ class KitchenSimulationTests(unittest.TestCase):
         self.assertEqual(self.window.progress.value(), 1)
         self.assertTrue(self.window.scene.station_items['cutting'].done)
         self.assertIn('Complete', page.status.text())
+        self.assertEqual(page.view.viewport().cursor().shape(), Qt.CursorShape.ArrowCursor)
+        page.grab()
+        again = page.view.mapFromScene(scene.button_rects()['again'].center())
+        QTest.mouseClick(page.view.viewport(), Qt.MouseButton.LeftButton, pos=again)
+        self.assertFalse(scene.done)
+        self.assertEqual(page.view.viewport().cursor().shape(), Qt.CursorShape.BlankCursor)
 
     def test_cutting_requires_alignment_and_a_fresh_click(self):
         page = self.window.open_station('cutting', focus=False)

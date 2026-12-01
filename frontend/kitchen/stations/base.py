@@ -21,6 +21,7 @@ class StationScene(QGraphicsScene):
     """
 
     completed = Signal()
+    restarted = Signal()
     progress = Signal(str)
     back_requested = Signal()
 
@@ -66,6 +67,7 @@ class StationScene(QGraphicsScene):
         self._pressed_button = None
         self._overlay_buttons = {}
         self.scene_reset()
+        self.restarted.emit()
         self.update()
 
     def scene_reset(self):
@@ -371,7 +373,9 @@ class StationScreen(QWidget):
         self.scene = scene_class(key)
         self.view = SceneView(self.scene)
         if self.scene.hide_cursor:
-            self.view.setCursor(Qt.CursorShape.BlankCursor)
+            self.scene.completed.connect(self._sync_cursor)
+            self.scene.restarted.connect(self._sync_cursor)
+            self._sync_cursor()
         root.addWidget(self.view, 1)
 
         hint = QLabel(f"{self.cfg['hint']}\nSafety tip  \u00b7  {self.cfg['safety']}")
@@ -388,6 +392,10 @@ class StationScreen(QWidget):
 
         esc = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
         esc.activated.connect(self.back_requested.emit)
+
+    def _sync_cursor(self):
+        cursor = Qt.CursorShape.ArrowCursor if self.scene.done else Qt.CursorShape.BlankCursor
+        self.view.setCursor(cursor)
 
     def _on_completed(self):
         if self.scene.matches_recipe:
