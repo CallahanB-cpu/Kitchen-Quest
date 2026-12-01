@@ -76,7 +76,7 @@ class KitchenSimulationTests(unittest.TestCase):
         scene = page.scene
         self.assertIn('0 / 5', page.status.text())
         for _ in range(5):
-            scene.chop()
+            scene.chop(scene.cut_target)
         APP.processEvents()
 
         self.assertTrue(scene.done)
@@ -87,33 +87,25 @@ class KitchenSimulationTests(unittest.TestCase):
         self.assertTrue(self.window.scene.station_items['cutting'].done)
         self.assertIn('Complete', page.status.text())
 
-    def test_cutting_click_on_carrot_makes_a_slice(self):
-        page = self.window.open_station('cutting')
+    def test_cutting_requires_alignment_and_a_fresh_click(self):
+        page = self.window.open_station('cutting', focus=False)
         scene = page.scene
-        from frontend.kitchen.stations.cutting import CARROT
         view = page.view
-        point = view.mapFromScene(CARROT.center())
-        QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=point)
-        APP.processEvents()
-        self.assertEqual(scene.slices, 1)
-        self.assertFalse(scene.done)
+        miss = view.mapFromScene(scene.cut_target + QPointF(-30, 0))
+        hit = view.mapFromScene(scene.cut_target)
+        QTest.mousePress(view.viewport(), Qt.MouseButton.LeftButton, pos=miss)
+        QTest.mouseMove(view.viewport(), hit)
+        QTest.mouseRelease(view.viewport(), Qt.MouseButton.LeftButton, pos=hit)
+        self.assertEqual(scene.slices, 0)
+        self.assertIn('fingertips', scene._toast)
 
-    def test_cutting_drag_across_carrot_makes_several_slices(self):
-        page = self.window.open_station('cutting')
-        scene = page.scene
-        from frontend.kitchen.stations.cutting import CARROT
-        view = page.view
-        start = QPointF(view.mapFromScene(QPointF(CARROT.left() + 10, CARROT.center().y())))
-        end = QPointF(view.mapFromScene(QPointF(CARROT.right() - 10, CARROT.center().y())))
-        QTest.mousePress(view.viewport(), Qt.MouseButton.LeftButton, pos=start.toPoint())
-        for fraction in (0.25, 0.5, 0.75, 1.0):
-            point = start + (end - start) * fraction
-            QTest.mouseMove(view.viewport(), point.toPoint())
-            APP.processEvents()
-        QTest.mouseRelease(view.viewport(), Qt.MouseButton.LeftButton, pos=end.toPoint())
-        APP.processEvents()
-        self.assertGreaterEqual(scene.slices, 2)
-        self.assertLessEqual(scene.slices, 5)
+        QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=hit)
+        self.assertEqual(scene.slices, 1)
+        QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=hit)
+        self.assertEqual(scene.slices, 1)
+        QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton,
+                         pos=view.mapFromScene(scene.cut_target))
+        self.assertEqual(scene.slices, 2)
 
     def test_boiling_painted_buttons_are_clickable(self):
         page = self.window.open_station('boiling')
@@ -200,7 +192,7 @@ class KitchenSimulationTests(unittest.TestCase):
     def test_all_stations_award_full_xp_and_replay_does_not_double_count(self):
         cutting = self.window.open_station('cutting')
         for _ in range(5):
-            cutting.scene.chop()
+            cutting.scene.chop(cutting.scene.cut_target)
 
         boiling = self.window.open_station('boiling')
         for _ in range(3):
@@ -226,7 +218,7 @@ class KitchenSimulationTests(unittest.TestCase):
         cutting.scene.on_button('again')
         self.assertFalse(cutting.scene.done)
         for _ in range(5):
-            cutting.scene.chop()
+            cutting.scene.chop(cutting.scene.cut_target)
         APP.processEvents()
         self.assertEqual(self.window.xp_value, TOTAL_XP)
 

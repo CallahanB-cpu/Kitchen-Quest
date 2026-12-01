@@ -1,4 +1,4 @@
-"""Cutting station: drag the knife across a carrot to make even slices."""
+"""Cutting station: align the knife tip with the guide to make even slices."""
 
 import random
 
@@ -9,6 +9,7 @@ from ..theme import P, font, vgrad
 from .base import StationScene
 
 NEEDED_SLICES = 5
+CUT_TOLERANCE = 9
 CARROT = QRectF(328, 450, 318, 58)
 BOARD = QRectF(196, 392, 604, 222)
 
@@ -19,34 +20,41 @@ class CuttingScene(StationScene):
         self.hide_cursor = True
         self._knife = QPointF(780, 350)
         self._knife_down = 0.0
-        self._pressed = False
-        self._last_chop_x = None
         self.slices = 0
         self.particles = []
-        self._slice_positions = []
 
     # -- state ------------------------------------------------------------
     def scene_reset(self):
         self.slices = 0
         self.particles.clear()
-        self._slice_positions.clear()
+        self._knife_down = 0.0
         self._knife = QPointF(780, 350)
-        self._last_chop_x = None
         self.progress.emit(f'0 / {NEEDED_SLICES} slices')
 
     def progress_text(self):
         return f'{self.slices} / {NEEDED_SLICES} slices'
 
     # -- interaction ------------------------------------------------------
-    def _over_carrot(self, pos):
-        return CARROT.adjusted(-26, -34, 26, 34).contains(pos)
+    @property
+    def cut_target(self):
+        spacing = CARROT.width() / (NEEDED_SLICES + 1)
+        return QPointF(CARROT.right() - spacing * (self.slices + 1),
+                       CARROT.center().y())
 
-    def chop(self):
-        if self.done or self.slices >= NEEDED_SLICES:
+    def is_aligned(self, pos):
+        return (abs(pos.x() - self.cut_target.x()) <= CUT_TOLERANCE
+                and CARROT.top() <= pos.y() <= CARROT.bottom())
+
+    def chop(self, pos):
+        if self.done:
             return
+        if not self.is_aligned(pos):
+            self.toast('Missed the guide. Keep fingertips clear of the blade.',
+                       P['coral_dark'])
+            return
+        cut_x = self.cut_target.x()
         self.slices += 1
         self._knife_down = 0.16
-        cut_x = CARROT.right() - CARROT.width() * (self.slices - 1) / NEEDED_SLICES
         for _ in range(7):
             self.particles.append({
                 'x': cut_x + random.uniform(-10, 10),
@@ -58,36 +66,22 @@ class CuttingScene(StationScene):
                 'r': random.uniform(2.5, 5.0),
                 'color': random.choice(('#F28C45', '#FFB066', '#E07432')),
             })
-        self._slice_positions.append((cut_x, CARROT.center().y()))
         self.progress.emit(self.progress_text())
         if self.slices >= NEEDED_SLICES:
-            self.toast('Perfect dice! Every piece is even.', P['coral_dark'], 3.0)
+            self.toast('Five clean cuts!', P['coral_dark'], 3.0)
             self.set_complete()
         else:
             self.toast(random.choice(('Nice cut!', 'Clean slice!', 'Even piece!')),
                        P['coral_dark'], 1.1)
 
     def on_press(self, pos, event):
-        if self.done:
-            return
-        self._knife = QPointF(pos)
-        self._pressed = True
-        self._last_chop_x = pos.x()
-        if self._over_carrot(pos):
-            self.chop()
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._knife = QPointF(pos)
+            self.chop(pos)
 
     def on_move(self, pos, event):
         self._knife = QPointF(pos)
-        if self.done or not self._pressed:
-            return
-        if (self._over_carrot(pos)
-                and self._last_chop_x is not None
-                and abs(pos.x() - self._last_chop_x) > 40):
-            self._last_chop_x = pos.x()
-            self.chop()
-
-    def on_release(self, pos, event):
-        self._pressed = False
+        self.update()
 
     # -- frame ------------------------------------------------------------
     def advance(self, dt):
@@ -143,7 +137,7 @@ class CuttingScene(StationScene):
     def paint_carrot(self, p):
         if self.slices >= NEEDED_SLICES:
             return
-        width = CARROT.width() * (1 - self.slices / NEEDED_SLICES)
+        width = CARROT.width() * (1 - self.slices / (NEEDED_SLICES + 1))
         body = QRectF(CARROT.left(), CARROT.top(), width, CARROT.height())
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(0, 0, 0, 30))
@@ -154,11 +148,6 @@ class CuttingScene(StationScene):
         p.setBrush(QColor(255, 255, 255, 55))
         p.drawRoundedRect(QRectF(body.left() + 14, body.top() + 8,
                                 max(0, body.width() - 34), 12), 6, 6)
-        # next cut guide
-        p.setPen(QPen(QColor(255, 255, 255, 150), 2, Qt.PenStyle.DashLine))
-        p.drawLine(QPointF(body.right() - 1, body.top() - 6),
-                   QPointF(body.right() - 1, body.bottom() + 6))
-        p.setPen(Qt.PenStyle.NoPen)
         # leaves on the uncut end
         for dy, ang in ((-8, -24), (0, 0), (8, 24)):
             p.save()
@@ -172,9 +161,18 @@ class CuttingScene(StationScene):
             p.drawPath(leaf)
             p.restore()
 
+        x = self.cut_target.x()
+        guide = QRectF(x - CUT_TOLERANCE, body.top(), 2 * CUT_TOLERANCE, body.height())
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(255, 232, 125, 200))
+        p.drawRoundedRect(guide, 3, 3)
+        line = QColor('#2E7D52' if self.is_aligned(self._knife) else '#594320')
+        p.setPen(QPen(line, 2, Qt.PenStyle.DashLine))
+        p.drawLine(QPointF(x, body.top() - 8), QPointF(x, body.bottom() + 8))
+
     def paint_slices(self, p):
         # A tidy pile of rounds lifted off to the right side of the board.
-        for i, (x, y) in enumerate(self._slice_positions):
+        for i in range(self.slices):
             cx = BOARD.right() - 120 + (i % 2) * 34
             cy = BOARD.top() + 52 + (i // 2) * 42
             p.setPen(QPen(QColor('#C9692A'), 1.5))
@@ -223,6 +221,10 @@ class CuttingScene(StationScene):
         for x in (-140, -128, -116):
             p.drawEllipse(QPointF(x, 1), 2.4, 2.4)
         p.restore()
+        p.setPen(QPen(QColor('white'), 1.5))
+        p.setBrush(QColor('#2E7D52' if not self.done and self.is_aligned(self._knife)
+                          else P['ink']))
+        p.drawEllipse(self._knife, 4, 4)
 
     def paint_particles(self, p):
         p.setPen(Qt.PenStyle.NoPen)
@@ -244,4 +246,4 @@ class CuttingScene(StationScene):
             p.setFont(font(11, True))
             p.drawText(QRectF(300, 260, 400, 30),
                        Qt.AlignmentFlag.AlignCenter,
-                       'Drag the knife across the carrot')
+                       'Line up the knife tip with the guide and click')
