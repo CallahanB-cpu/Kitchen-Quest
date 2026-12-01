@@ -48,16 +48,15 @@ class GameplayClientTests(unittest.TestCase):
         self.assertEqual(updated_prog["completed_challenges_count"], 1)
         self.assertGreaterEqual(updated_prog["total_stars"], result["stars"])
 
-    def test_api_client_offline_fallback(self):
-        # Without running backend server, ApiClient should automatically fallback to local service
-        challenges = self.api_client.get_challenges(token="test_offline_token")
+    def test_api_client_uses_local_service_for_guest_requests(self):
+        challenges = self.api_client.get_challenges()
         self.assertGreaterEqual(len(challenges), 4)
 
-        c = self.api_client.get_challenge(1, token="test_offline_token")
+        c = self.api_client.get_challenge(1)
         self.assertIsNotNone(c)
         self.assertEqual(c["id"], 1)
 
-        prog = self.api_client.get_progress(token="test_offline_token")
+        prog = self.api_client.get_progress()
         self.assertIn("total_xp", prog)
         self.assertIn("current_level", prog)
 

@@ -117,6 +117,8 @@ class KitchenSimulator:
                             target_station, ActionType.ADD_TO_PLATE, [item.name],
                             {"target_station": target_station.value},
                         )
+                    if target_station in (Station.MIXING, Station.STOVE, Station.PLATING):
+                        self._check_step_advancement()
                     return True
         return False
 
