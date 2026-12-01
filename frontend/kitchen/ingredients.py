@@ -28,11 +28,19 @@ PANTRY = {
         'name': 'Onion', 'station': 'sizzling', 'shape': 'onion',
         'color': '#E3CDAF', 'edge': '#A98E6C',
     },
+    'soy sauce': {
+        'name': 'Soy sauce', 'station': 'mixing', 'shape': 'bottle',
+        'color': '#795045', 'edge': '#483028',
+    },
+    'sesame oil': {
+        'name': 'Sesame oil', 'station': 'mixing', 'shape': 'bottle',
+        'color': '#E1AA49', 'edge': '#8D6533',
+    },
 }
 
-PANTRY_ORDER = ('carrot', 'cucumber', 'potato', 'celery', 'mushroom', 'onion')
-STATION_ORDER = ('cutting', 'boiling', 'sizzling')
-RECIPE_CHOICES = {'cutting': 'carrot', 'boiling': 'potato', 'sizzling': 'mushroom'}
+PANTRY_ORDER = tuple(PANTRY)
+STATION_ORDER = ('cutting', 'mixing', 'boiling', 'sizzling')
+RECIPE_CHOICES = {'cutting': 'carrot', 'boiling': 'potato', 'sizzling': 'mushroom', 'mixing': 'soy sauce'}
 RECIPE_NAME = 'Veggie stir-fry'
 
 
@@ -113,7 +121,18 @@ def draw_ingredient(painter, center, key, size=1.0, angle=0.0, surface_color=Non
     p = painter
     p.setPen(QPen(edge, 1.6))
 
-    if shape == 'root':
+    if shape == 'bottle':
+        p.setBrush(color)
+        p.drawRoundedRect(QRectF(-13, -11, 26, 34), 6, 6)
+        p.setBrush(edge)
+        p.drawRoundedRect(QRectF(-7, -23, 14, 13), 3, 3)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor('#FFF1D4'))
+        p.drawRoundedRect(QRectF(-10, 1, 20, 12), 3, 3)
+        p.setBrush(color)
+        p.drawEllipse(QPointF(0, 7), 3, 3)
+
+    elif shape == 'root':
         # carrot body
         p.setBrush(color)
         p.drawRoundedRect(QRectF(-28, -10, 54, 20), 10, 10)

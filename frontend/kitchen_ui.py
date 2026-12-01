@@ -839,7 +839,7 @@ class KitchenHubWidget(QWidget):
         main_layout.addWidget(self.status_lbl)
 
         practice_btn = QPushButton("Open 2D practice kitchen")
-        practice_btn.setToolTip("Practice cutting, boiling, and sizzling with the veggie stir-fry challenge.")
+        practice_btn.setToolTip("Practice cutting, mixing, boiling, and sizzling with the veggie stir-fry challenge.")
         practice_btn.setStyleSheet(f"""
             background: {RED}; color: white; font-weight: bold;
             padding: 10px 16px; border-radius: 6px;

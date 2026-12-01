@@ -35,6 +35,17 @@ STATIONS = {
         'safety': 'Claw your guiding hand — keep fingertips tucked behind the blade.',
         'icon': '🔪',
     },
+    'mixing': {
+        'title': 'Mixing station',
+        'short': 'Mixing bowl',
+        'subtitle': 'Stir the sauce with smooth circles.',
+        'accent': P['mint'],
+        'xp': 15,
+        'tip': 'A steady motion mixes the sauce evenly.',
+        'hint': 'Hold the mouse button and follow the ring around the bowl.',
+        'safety': 'Set the bowl on a stable surface before mixing.',
+        'icon': '\U0001f963',
+    },
     'boiling': {
         'title': 'Boiling station',
         'short': 'Pot',

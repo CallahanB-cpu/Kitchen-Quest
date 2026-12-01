@@ -49,6 +49,7 @@ by the backend; its link explains that it is unavailable.
 ## Practice and scored challenges
 
 - **Open 2D practice kitchen** opens the painted veggie stir-fry lesson.
+  The mixing bowl uses circular stirring gestures.
   Its ingredient counter shows pantry quantities and locations.
 - **Cook Recipe** opens the existing scored lesson. It submits completed
   attempts to FastAPI for saved XP and stars.

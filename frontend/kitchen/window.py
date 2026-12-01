@@ -36,7 +36,7 @@ QStackedWidget { background: #FFF9F0; }
 class KitchenWindow(QMainWindow):
     """Standalone 2D cooking simulation.
 
-    The hub scene exposes three item-shaped station buttons; clicking one
+    The hub scene exposes item-shaped station buttons; clicking one
     replaces the whole view with that station's interactive screen.
     """
 

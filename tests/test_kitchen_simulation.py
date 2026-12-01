@@ -7,6 +7,7 @@ The Qt offscreen platform keeps the tests headless; no window is displayed.
 """
 
 import os
+from math import cos, sin, tau
 import unittest
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
@@ -17,6 +18,7 @@ from PySide6.QtWidgets import QApplication
 
 from frontend.kitchen.pantry_dialog import PantryDialog
 from frontend.kitchen.stations.boiling import DROP_ZONE, FOOD_TRAY
+from frontend.kitchen.stations.mixing import RING
 from frontend.kitchen.theme import STATIONS
 from frontend.kitchen.window import TOTAL_XP, KitchenWindow
 
@@ -40,9 +42,9 @@ class KitchenSimulationTests(unittest.TestCase):
         self.window = None
 
     # -- hub --------------------------------------------------------------
-    def test_hub_exposes_three_item_buttons(self):
+    def test_hub_exposes_four_item_buttons(self):
         items = self.window.scene.station_items
-        self.assertEqual(set(items), {'cutting', 'boiling', 'sizzling'})
+        self.assertEqual(set(items), {'cutting', 'mixing', 'boiling', 'sizzling'})
         for key, item in items.items():
             self.assertFalse(item.done, key)
             self.assertEqual(item.key, key)
@@ -91,13 +93,13 @@ class KitchenSimulationTests(unittest.TestCase):
         cutting = self.window.open_station('cutting', focus=False).scene
         cutting.chop(cutting.cut_target)
         dialog = PantryDialog(self.window.pantry, self.window)
-        for ingredient in ('cucumber', 'celery', 'onion'):
+        for ingredient in ('cucumber', 'celery', 'onion', 'sesame oil'):
             dialog.options[ingredient].click()
-        self.assertIn('0 of 3', dialog.match_label.text())
+        self.assertIn('0 of 4', dialog.match_label.text())
         self.assertEqual(dialog.options['potato'].text(), 'Potato (3 portions) \u00b7 Pantry')
         self.assertEqual(dialog.options['celery'].text(), 'Celery (3 portions) \u00b7 Pot')
         for station, ingredient in (('cutting', 'cucumber'), ('boiling', 'celery'),
-                                    ('sizzling', 'onion')):
+                                    ('sizzling', 'onion'), ('mixing', 'sesame oil')):
             item = self.window.scene.station_items[station]
             self.assertEqual(item.ingredient_key, ingredient)
             page = self.window.open_station(station, focus=False)
@@ -116,7 +118,7 @@ class KitchenSimulationTests(unittest.TestCase):
         self.assertNotIn('cutting', self.window.completed_keys)
         self.assertEqual(self.window.xp_value, 0)
         dialog.options['carrot'].click()
-        self.assertIn('1 of 3', dialog.match_label.text())
+        self.assertIn('1 of 4', dialog.match_label.text())
         self.assertFalse(cutting.done)
         for _ in range(5):
             cutting.chop(cutting.cut_target)
@@ -284,11 +286,23 @@ class KitchenSimulationTests(unittest.TestCase):
             sizzling.scene.pause = 0.0
             sizzling.scene.flip()
 
+        mixing = self.window.open_station('mixing', focus=False)
+        view = mixing.view
+        center = RING.center()
+        start = QPointF(RING.right(), center.y())
+        QTest.mousePress(view.viewport(), Qt.MouseButton.LeftButton, pos=view.mapFromScene(start))
+        for step in range(1, 51):
+            angle = step * tau / 24
+            point = center + QPointF(RING.width() * .5 * cos(angle), RING.height() * .5 * sin(angle))
+            QTest.mouseMove(view.viewport(), view.mapFromScene(point))
+        QTest.mouseRelease(view.viewport(), Qt.MouseButton.LeftButton, pos=view.mapFromScene(start))
+        self.assertTrue(mixing.scene.done)
+
         APP.processEvents()
         self.assertEqual(self.window.completed_keys,
-                         {'cutting', 'boiling', 'sizzling'})
+                         {'cutting', 'mixing', 'boiling', 'sizzling'})
         self.assertEqual(self.window.xp_value, TOTAL_XP)
-        self.assertEqual(self.window.progress.value(), 3)
+        self.assertEqual(self.window.progress.value(), 4)
         self.assertIn('Quest complete', self.window.lesson.text())
 
         # Replay the cutting station: completion must not award XP twice.
@@ -309,7 +323,7 @@ class KitchenSimulationTests(unittest.TestCase):
     def test_every_screen_renders_without_painting_errors(self):
         QT_MESSAGES.clear()
         self.assertFalse(self.window.grab().isNull())
-        for key in ('cutting', 'boiling', 'sizzling'):
+        for key in ('cutting', 'mixing', 'boiling', 'sizzling'):
             page = self.window.open_station(key)
             APP.processEvents()
             self.assertFalse(page.grab().isNull(), key)
