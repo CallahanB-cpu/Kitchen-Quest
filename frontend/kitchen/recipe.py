@@ -119,7 +119,7 @@ class RecipeKitchen(QWidget):
         work_area = QHBoxLayout()
         work_area.setSpacing(10)
         self.views = QStackedWidget()
-        self.hub_scene = KitchenScene(tuple(ROOMS), show_ingredients=False)
+        self.hub_scene = KitchenScene(tuple(ROOMS))
         self.hub_scene.station_clicked.connect(self.open_station)
         self.hub_view = KitchenView(self.hub_scene)
         self.station_view = SceneView(self.worktop)

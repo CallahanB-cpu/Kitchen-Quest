@@ -14,7 +14,7 @@ from .background import paint_station_room
 from .equipment import (BOARD_SURFACE, BOWL_BOUNDS, PAN_SURFACE, PLATE_BOUNDS,
                         POT_WATER, bowl_surface, paint_chef_knife)
 from .gestures import BowlMotion
-from .ingredients import PANTRY, draw_ingredient
+from .ingredients import INGREDIENT_ART, draw_ingredient
 from .scene import STATION_LABELS, StationItem
 from .theme import P, font
 
@@ -81,7 +81,7 @@ class IngredientDrag:
 
 def paint_food(p, item, center, scale=1.0):
     key = item.name.casefold()
-    if key in PANTRY:
+    if key in INGREDIENT_ART:
         draw_ingredient(p, center, key, size=scale)
         return
     fill, edge, shape = FOOD_ART.get(key, ('#D29B65', '#825A44', 'produce'))
@@ -133,7 +133,7 @@ class RecipeScene(QGraphicsScene):
         self.timer = QTimer(self)
         self.timer.setInterval(25)
         self.timer.timeout.connect(self.tick)
-        self.equipment = {key: StationItem(key, QPointF(), show_ingredient=False)
+        self.equipment = {key: StationItem(key, QPointF())
                           for key in ROOMS}
 
     @property
@@ -509,8 +509,8 @@ class RecipeScene(QGraphicsScene):
     def paint_chopping(self, p):
         item = self.selected
         key = item.name.casefold()
-        if key in PANTRY:
-            fill, edge = PANTRY[key]['color'], PANTRY[key]['edge']
+        if key in INGREDIENT_ART:
+            fill, edge = INGREDIENT_ART[key]['color'], INGREDIENT_ART[key]['edge']
         else:
             fill, edge, _ = FOOD_ART.get(key, ('#D29B65', '#825A44', 'produce'))
         p.setPen(QPen(QColor(edge), 1.6))

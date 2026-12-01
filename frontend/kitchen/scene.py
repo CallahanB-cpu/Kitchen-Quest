@@ -7,8 +7,7 @@ from PySide6.QtWidgets import (QGraphicsObject, QGraphicsScene, QGraphicsView)
 from .background import paint_kitchen
 from .equipment import (BOARD_SURFACE, BOWL_BOUNDS, PAN_SURFACE, PLATE_BOUNDS,
                         POT_RIM, POT_WATER, bowl_surface, paint_chef_knife)
-from .ingredients import PANTRY, RECIPE_CHOICES, STATION_ORDER, draw_ingredient
-from .theme import P, SCENE_H, SCENE_W, draw_check, font, vgrad
+from .theme import P, SCENE_H, SCENE_W, font, vgrad
 
 STATION_LABELS = {'cutting': 'Cutting board', 'boiling': 'Pot', 'sizzling': 'Pan',
                   'mixing': 'Mixing bowl', 'plating': 'Serving plate'}
@@ -25,14 +24,12 @@ class StationItem(QGraphicsObject):
 
     W, H = 250, 160
 
-    def __init__(self, key, pos, *, scale=1.0, show_ingredient=True, number=1):
+    def __init__(self, key, pos, *, scale=1.0, number=1):
         super().__init__()
         self.key = key
-        self.ingredient_key = RECIPE_CHOICES.get(key) if show_ingredient else None
         self.base_scale = scale
         self.number = number
         self.setScale(scale)
-        self.done = False
         self._hover = False
         self._pressed = False
         self._press = QPointF()
@@ -41,24 +38,7 @@ class StationItem(QGraphicsObject):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setTransformOriginPoint(self.W / 2, self.H / 2)
         self.setZValue(2)
-        self._sync_tooltip()
-
-    @property
-    def station_label(self):
-        label = STATION_LABELS[self.key]
-        if self.ingredient_key:
-            label += f" \u00b7 {PANTRY[self.ingredient_key]['name']}"
-        return label
-
-    def _sync_tooltip(self):
-        self.setToolTip(self.station_label)
-
-    def set_ingredient(self, key):
-        if key == self.ingredient_key:
-            return
-        self.ingredient_key = key
-        self._sync_tooltip()
-        self.update()
+        self.setToolTip(STATION_LABELS[key])
 
     # -- geometry ---------------------------------------------------------
     def boundingRect(self):
@@ -96,11 +76,6 @@ class StationItem(QGraphicsObject):
         if was_pressed and (e.scenePos() - self._press).manhattanLength() < 10:
             self.clicked.emit(self.key)
 
-    def set_done(self, done):
-        if self.done != done:
-            self.done = done
-            self.update()
-
     # -- painting ---------------------------------------------------------
     def paint(self, p, option, widget=None):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -124,15 +99,11 @@ class StationItem(QGraphicsObject):
         # step badge
         badge = QRectF(6, 6, 26, 26)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(P['coral'] if not self.done else '#59A97E'))
+        p.setBrush(QColor(P['coral']))
         p.drawEllipse(badge)
-        if self.done:
-            draw_check(p, badge.adjusted(6, 6, -6, -6), QColor('white'), 2.4)
-        else:
-            p.setPen(QColor('white'))
-            p.setFont(font(11, True))
-            p.drawText(badge, Qt.AlignmentFlag.AlignCenter,
-                       str(self.number))
+        p.setPen(QColor('white'))
+        p.setFont(font(11, True))
+        p.drawText(badge, Qt.AlignmentFlag.AlignCenter, str(self.number))
 
         # label pill (white when hovered)
         label = QRectF(20, 134, 210, 26)
@@ -142,10 +113,7 @@ class StationItem(QGraphicsObject):
         p.drawRoundedRect(label, 13, 13)
         p.setPen(QColor(P['ink']) if self._hover else QColor('white'))
         p.setFont(font(9, True))
-        text = self.station_label
-        if self.done:
-            text += '  ·  done'
-        p.drawText(label, Qt.AlignmentFlag.AlignCenter, text)
+        p.drawText(label, Qt.AlignmentFlag.AlignCenter, STATION_LABELS[self.key])
 
     def paint_equipment(self, painter, *, at_station=False, heated=False):
         getattr(self, f'_paint_{self.key}')(painter, at_station, heated)
@@ -164,10 +132,6 @@ class StationItem(QGraphicsObject):
         p.drawEllipse(QPointF(198, 91), 7, 7)
         p.setBrush(QColor('#F0CD9B'))
         p.drawEllipse(QPointF(198, 91), 4.5, 4.5)
-
-        # the chosen pantry ingredient on the board
-        if self.ingredient_key:
-            draw_ingredient(p, QPointF(118, 91), self.ingredient_key, size=1.45)
 
         if not at_station:
             paint_chef_knife(p, QPointF(126, 96), angle=-32, scale=.75)
@@ -196,19 +160,10 @@ class StationItem(QGraphicsObject):
         p.setBrush(vgrad(34, 118, '#C4E3EE', '#8EC3D6'))
         p.drawEllipse(POT_RIM)
 
-        # water + the chosen pantry ingredient
+        # water
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor('#9AD3E6'))
         p.drawEllipse(POT_WATER)
-        if self.ingredient_key:
-            p.save()
-            clip = QPainterPath()
-            clip.addEllipse(POT_WATER)
-            p.setClipPath(clip)
-            for x, scale in ((96, .45), (132, .53), (164, .43)):
-                draw_ingredient(p, QPointF(x, POT_WATER.center().y()), self.ingredient_key, size=scale)
-            p.restore()
-
         # rim
         p.setPen(QPen(QColor('#D9EEF5'), 4))
         p.setBrush(Qt.BrushStyle.NoBrush)
@@ -235,26 +190,12 @@ class StationItem(QGraphicsObject):
         p.setBrush(vgrad(40, 116, '#5B6E77', '#3C4C54'))
         p.drawEllipse(PAN_SURFACE)
 
-        for x, y, scale in ((88, 72, .47), (116, 84, .5), (146, 71, .43), (114, 64, .37)):
-            if self.ingredient_key:
-                draw_ingredient(p, QPointF(x, y), self.ingredient_key, size=scale)
-        if self.ingredient_key:
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor('#F8C65C'))
-            p.drawEllipse(QPointF(100, 84), 9, 5)
-            p.drawEllipse(QPointF(134, 92), 8, 4)
-            p.setPen(QPen(QColor(255, 255, 255, 190), 2.4, Qt.PenStyle.SolidLine,
-                          Qt.PenCapStyle.RoundCap))
-            for x, y, dx, dy in ((48, 56, -10, -12), (180, 90, 10, -8), (70, 100, -8, 8)):
-                p.drawLine(QPointF(x, y), QPointF(x + dx, y + dy))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(QPen(QColor(255, 255, 255, 55), 2))
         p.drawArc(QRectF(38, 32, 148, 92), 110 * 16, 80 * 16)
 
     def _paint_mixing(self, p, at_station, heated):
         paint_bowl(p, BOWL_BOUNDS)
-        if self.ingredient_key:
-            draw_ingredient(p, QPointF(202, 74), self.ingredient_key, size=.92)
         if not at_station:
             p.setPen(QPen(QColor('#E0A36D'), 7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
             p.drawLine(QPointF(111, 73), QPointF(166, 35))
@@ -281,15 +222,14 @@ def paint_bowl(p, rect, plate=False):
 class KitchenScene(QGraphicsScene):
     station_clicked = Signal(str)
 
-    def __init__(self, keys=STATION_ORDER, *, show_ingredients=True):
+    def __init__(self, keys):
         super().__init__(0, 0, SCENE_W, SCENE_H)
         self.station_items = {}
         stride = 960 / len(keys)
         scale = min(1.0, (stride - 12) / StationItem.W)
         for index, key in enumerate(keys):
             x = 20 + index * stride + (stride - StationItem.W * scale) / 2
-            item = StationItem(key, QPointF(x, 270), scale=scale,
-                               show_ingredient=show_ingredients, number=index + 1)
+            item = StationItem(key, QPointF(x, 270), scale=scale, number=index + 1)
             item.clicked.connect(self.station_clicked)
             self.addItem(item)
             self.station_items[key] = item
@@ -349,8 +289,3 @@ class KitchenView(SceneView):
             'stop:0.469 #EBC393,stop:0.644 #D6A16D,stop:0.644 #7FB5CA,'
             'stop:0.947 #7FB5CA,stop:0.947 #4A5B63,stop:0.969 #4A5B63,'
             'stop:0.969 #C9A27A,stop:1 #C9A27A)}')
-
-
-def station_items(scene):
-    """Convenience accessor used by tests and the window."""
-    return scene.station_items if hasattr(scene, 'station_items') else {}

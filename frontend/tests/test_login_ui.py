@@ -168,8 +168,13 @@ class LoginUiTests(unittest.TestCase):
         self.assertIn(str(data["time_limit_seconds"]), recipe.clock.text())
         self.assertIn("base XP", next(label.text() for label in recipe.findChildren(QLabel)
                                      if "base XP" in label.text()))
-        recipe.open_station("cutting")
         self.app.processEvents()
+        self.assertEqual(set(recipe.hub_scene.station_items),
+                         {"cutting", "mixing", "boiling", "sizzling", "plating"})
+        cutting = recipe.hub_scene.station_items["cutting"]
+        target = recipe.hub_view.mapFromScene(cutting.sceneBoundingRect().center())
+        QTest.mouseClick(recipe.hub_view.viewport(), Qt.MouseButton.LeftButton, pos=target)
+        self.assertIs(recipe.views.currentWidget(), recipe.station_view)
         view = recipe.station_view
         scene = recipe.worktop
         self.assertGreater(recipe.guide.geometry().left(), recipe.views.geometry().right())
