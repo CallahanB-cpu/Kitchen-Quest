@@ -11,6 +11,8 @@ from PySide6.QtWidgets import QGraphicsScene
 from gameplay.models import ActionType, HeatLevel, IngredientItem, IngredientState, Station
 
 from .background import paint_station_room
+from .equipment import (BOARD_SURFACE, BOWL_BOUNDS, PAN_SURFACE, PLATE_BOUNDS,
+                        POT_WATER, bowl_surface, paint_chef_knife)
 from .gestures import BowlMotion
 from .ingredients import PANTRY, draw_ingredient
 from .scene import STATION_LABELS, StationItem
@@ -31,15 +33,16 @@ TECHNIQUES = {
 }
 EQUIPMENT_TRANSFORM = QTransform().translate(375, 225).scale(2.2, 2.2)
 SURFACES = {
-    'cutting': QRectF(400, 352, 440, 145),
-    'mixing': QRectF(454, 333, 348, 111),
-    'boiling': QRectF(452, 357, 318, 82),
-    'sizzling': QRectF(480, 318, 278, 158),
-    'plating': QRectF(443, 346, 392, 156),
+    key: EQUIPMENT_TRANSFORM.mapRect(rect)
+    for key, rect in {
+        'cutting': BOARD_SURFACE, 'mixing': bowl_surface(BOWL_BOUNDS),
+        'boiling': POT_WATER, 'sizzling': PAN_SURFACE,
+        'plating': bowl_surface(PLATE_BOUNDS, plate=True),
+    }.items()
 }
 WATER = SURFACES['boiling']
-CUT_AREA = QRectF(477, 358, 300, 86)
-MIX_RING = QRectF(515, 342, 240, 85)
+CUT_AREA = SURFACES['cutting'].adjusted(60, 27, -95, -29)
+MIX_RING = SURFACES['mixing'].adjusted(60, 19, -60, -19)
 SEASON_AREA = QRectF(766, 516, 180, 46)
 PANTRY_DROP = QRectF(35, 520, 273, 48)
 ROWS_PER_PAGE = 8
@@ -405,7 +408,9 @@ class RecipeScene(QGraphicsScene):
         self.update()
 
     def drawBackground(self, p, rect):
-        paint_station_room(p, P['mint'], stove=self.station == Station.STOVE)
+        stove = self.station == Station.STOVE
+        cooktop = QRectF(self.surface.center().x() - 215, 441, 430, 65) if stove else None
+        paint_station_room(p, P['mint'], stove=stove, cooktop=cooktop)
 
     def drawForeground(self, p, rect):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -531,15 +536,7 @@ class RecipeScene(QGraphicsScene):
                 p.drawEllipse(QPointF(x, y), 14, 21 if self.technique == ActionType.SLICE else 14)
 
     def paint_knife(self, p):
-        p.save()
-        p.translate(self.pointer)
-        p.rotate(-35)
-        p.setPen(QPen(QColor('#7A8B93'), 2))
-        p.setBrush(QColor('#E8F2F2'))
-        p.drawRoundedRect(QRectF(0, -12, 78, 17), 7, 7)
-        p.setBrush(QColor(P['coral_dark']))
-        p.drawRoundedRect(QRectF(76, -15, 40, 22), 7, 7)
-        p.restore()
+        paint_chef_knife(p, self.pointer, scale=.87)
         p.setPen(QPen(QColor('#FFFFFF'), 1.5))
         p.setBrush(QColor('#287765' if self._knife_hit(self.pointer) else P['ink']))
         p.drawEllipse(self.pointer, 5, 5)

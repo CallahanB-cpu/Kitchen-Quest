@@ -5,6 +5,8 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QGraphicsObject, QGraphicsScene, QGraphicsView)
 
 from .background import paint_kitchen
+from .equipment import (BOARD_SURFACE, BOWL_BOUNDS, PAN_SURFACE, PLATE_BOUNDS,
+                        POT_RIM, POT_WATER, bowl_surface, paint_chef_knife)
 from .ingredients import PANTRY, RECIPE_CHOICES, STATION_ORDER, draw_ingredient
 from .theme import P, SCENE_H, SCENE_W, draw_check, font, vgrad
 
@@ -153,7 +155,7 @@ class StationItem(QGraphicsObject):
         # cutting board
         p.setPen(QPen(QColor('#A9713C'), 2))
         p.setBrush(vgrad(58, 124, '#F0CD9B', '#C99454'))
-        p.drawRoundedRect(QRectF(12, 58, 200, 66), 12, 12)
+        p.drawRoundedRect(BOARD_SURFACE, 12, 12)
         p.setPen(QPen(QColor(120, 78, 40, 80), 1.4))
         for y in (72, 88, 104):
             p.drawLine(26, y, 198, y)
@@ -167,49 +169,19 @@ class StationItem(QGraphicsObject):
         if self.ingredient_key:
             draw_ingredient(p, QPointF(118, 91), self.ingredient_key, size=1.45)
 
-        # knife resting on the board
-        p.save()
-        p.translate(150, 40)
-        p.rotate(-16)
-        blade = QPainterPath()
-        blade.moveTo(0, 16)
-        blade.lineTo(58, 16)
-        blade.quadTo(72, 24, 78, 42)
-        blade.quadTo(36, 40, 0, 32)
-        blade.closeSubpath()
-        p.setPen(QPen(QColor('#7F8F96'), 1.4))
-        p.setBrush(vgrad(16, 42, '#F7FAFB', '#AEBBC2'))
-        p.drawPath(blade)
-        p.setBrush(QColor('#9AA7AD'))
-        p.drawRect(QRectF(76, 16, 6, 22))
-        p.setPen(QPen(QColor('#B9473A'), 2))
-        p.setBrush(vgrad(14, 40, '#F58675', '#D95A47'))
-        p.drawRoundedRect(QRectF(82, 10, 52, 28), 12, 12)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor('#FFE9D6'))
-        for x in (96, 108, 120):
-            p.drawEllipse(QPointF(x, 24), 2.4, 2.4)
-        p.restore()
+        if not at_station:
+            paint_chef_knife(p, QPointF(126, 96), angle=-32, scale=.75)
 
     def _paint_boiling(self, p, at_station, heated):
         # burner
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor('#2B373D'))
-        p.drawEllipse(QPointF(122, 118), 72, 22)
-        p.setBrush(QColor(240, 111, 91, 165))
-        p.drawEllipse(QPointF(122, 116), 52, 13)
-        p.setBrush(QColor(248, 198, 92, 200))
-        p.drawEllipse(QPointF(122, 114), 34, 8)
-
-        # steam
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(QColor(255, 255, 255, 210), 3, Qt.PenStyle.SolidLine,
-                      Qt.PenCapStyle.RoundCap))
-        for x in (94, 122, 150):
-            s = QPainterPath()
-            s.moveTo(x, 30)
-            s.cubicTo(x - 9, 18, x + 9, 8, x, -6)
-            p.drawPath(s)
+        p.drawEllipse(QPointF(122, 116), 72, 10 if at_station else 22)
+        if not at_station or heated:
+            p.setBrush(QColor(240, 111, 91, 165))
+            p.drawEllipse(QPointF(122, 115), 52, 8 if at_station else 13)
+            p.setBrush(QColor(248, 198, 92, 200))
+            p.drawEllipse(QPointF(122, 114), 34, 8)
 
         # side handles
         p.setPen(Qt.PenStyle.NoPen)
@@ -222,30 +194,34 @@ class StationItem(QGraphicsObject):
         p.drawRoundedRect(QRectF(44, 34, 156, 82), 26, 26)
         p.setPen(QPen(QColor('#5A9DB5'), 2))
         p.setBrush(vgrad(34, 118, '#C4E3EE', '#8EC3D6'))
-        p.drawEllipse(QRectF(48, 42, 148, 34))
+        p.drawEllipse(POT_RIM)
 
         # water + the chosen pantry ingredient
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor('#9AD3E6'))
-        p.drawEllipse(QRectF(54, 48, 136, 26))
-        for center, scale in ((QPointF(96, 58), 0.52),
-                              (QPointF(132, 62), 0.62),
-                              (QPointF(164, 57), 0.5)):
-            if self.ingredient_key:
-                draw_ingredient(p, center, self.ingredient_key, size=scale)
+        p.drawEllipse(POT_WATER)
+        if self.ingredient_key:
+            p.save()
+            clip = QPainterPath()
+            clip.addEllipse(POT_WATER)
+            p.setClipPath(clip)
+            for x, scale in ((96, .45), (132, .53), (164, .43)):
+                draw_ingredient(p, QPointF(x, POT_WATER.center().y()), self.ingredient_key, size=scale)
+            p.restore()
 
         # rim
         p.setPen(QPen(QColor('#D9EEF5'), 4))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawEllipse(QRectF(44, 34, 156, 32))
+        p.drawEllipse(POT_RIM)
 
     def _paint_sizzling(self, p, at_station, heated):
         # burner glow
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(0, 0, 0, 40))
-        p.drawEllipse(QRectF(30, 118, 190, 26))
-        p.setBrush(QColor(240, 111, 91, 90))
-        p.drawEllipse(QPointF(120, 118), 70, 14)
+        p.drawEllipse(QRectF(36, 110, 160, 15) if at_station else QRectF(30, 118, 190, 26))
+        if not at_station or heated:
+            p.setBrush(QColor(240, 111, 91, 90))
+            p.drawEllipse(QPointF(112, 116), 70, 8 if at_station else 14)
 
         # handle
         p.setBrush(QColor('#37474F'))
@@ -257,26 +233,26 @@ class StationItem(QGraphicsObject):
         p.setBrush(QColor('#2B373D'))
         p.drawEllipse(QPointF(112, 78), 74, 45)
         p.setBrush(vgrad(40, 116, '#5B6E77', '#3C4C54'))
-        p.drawEllipse(QPointF(112, 78), 63, 36)
+        p.drawEllipse(PAN_SURFACE)
 
         for x, y, scale in ((88, 72, .47), (116, 84, .5), (146, 71, .43), (114, 64, .37)):
             if self.ingredient_key:
                 draw_ingredient(p, QPointF(x, y), self.ingredient_key, size=scale)
-        p.setBrush(QColor('#F8C65C'))
-        p.drawEllipse(QPointF(100, 84), 9, 5)
-        p.drawEllipse(QPointF(134, 92), 8, 4)
-
-        # sizzle marks
-        p.setPen(QPen(QColor(255, 255, 255, 190), 2.4, Qt.PenStyle.SolidLine,
-                      Qt.PenCapStyle.RoundCap))
-        for x, y, dx, dy in ((48, 56, -10, -12), (180, 90, 10, -8), (70, 100, -8, 8)):
-            p.drawLine(QPointF(x, y), QPointF(x + dx, y + dy))
+        if self.ingredient_key:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor('#F8C65C'))
+            p.drawEllipse(QPointF(100, 84), 9, 5)
+            p.drawEllipse(QPointF(134, 92), 8, 4)
+            p.setPen(QPen(QColor(255, 255, 255, 190), 2.4, Qt.PenStyle.SolidLine,
+                          Qt.PenCapStyle.RoundCap))
+            for x, y, dx, dy in ((48, 56, -10, -12), (180, 90, 10, -8), (70, 100, -8, 8)):
+                p.drawLine(QPointF(x, y), QPointF(x + dx, y + dy))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(QPen(QColor(255, 255, 255, 55), 2))
         p.drawArc(QRectF(38, 32, 148, 92), 110 * 16, 80 * 16)
 
     def _paint_mixing(self, p, at_station, heated):
-        paint_bowl(p, QRectF(36, 49, 158, 81))
+        paint_bowl(p, BOWL_BOUNDS)
         if self.ingredient_key:
             draw_ingredient(p, QPointF(202, 74), self.ingredient_key, size=.92)
         if not at_station:
@@ -284,11 +260,11 @@ class StationItem(QGraphicsObject):
             p.drawLine(QPointF(111, 73), QPointF(166, 35))
 
     def _paint_plating(self, p, at_station, heated):
-        paint_bowl(p, QRectF(31, 55, 178, 71), plate=True)
+        paint_bowl(p, PLATE_BOUNDS, plate=True)
 
 
 def paint_bowl(p, rect, plate=False):
-    rim = rect if plate else QRectF(rect.x(), rect.y(), rect.width(), rect.height() * .62)
+    rim = bowl_surface(rect, plate)
     if not plate:
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(vgrad(rect.top(), rect.bottom(), '#64AEB3', '#326875'))

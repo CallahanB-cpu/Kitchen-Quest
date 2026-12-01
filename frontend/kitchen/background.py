@@ -158,7 +158,7 @@ def paint_kitchen(p):
     p.drawRect(QRectF(0, 0, SCENE_W, SCENE_H))
 
 
-def paint_station_room(p, accent, stove=False):
+def paint_station_room(p, accent, stove=False, *, cooktop=None):
     """Reusable close-up kitchen backdrop for a station screen."""
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.fillRect(QRectF(0, 0, SCENE_W, SCENE_H), QColor('#F7E7CC'))
@@ -229,7 +229,9 @@ def paint_station_room(p, accent, stove=False):
     if stove:
         # Built-in cooktop under the pot / pan.
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(vgrad(454, 562, '#35434A', '#1F2A2F'))
-        p.drawRoundedRect(QRectF(150, 452, 590, 112), 18, 18)
+        deck = cooktop if cooktop is not None else QRectF(150, 452, 590, 112)
+        p.setBrush(vgrad(deck.top(), deck.bottom(), '#35434A', '#1F2A2F'))
+        p.drawRoundedRect(deck, 18, 18)
         p.setBrush(QColor(255, 255, 255, 18))
-        p.drawRoundedRect(QRectF(164, 462, 562, 12), 6, 6)
+        highlight = QRectF(deck.left() + 14, deck.top() + 10, deck.width() - 28, 12)
+        p.drawRoundedRect(highlight, 6, 6)

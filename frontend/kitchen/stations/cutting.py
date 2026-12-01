@@ -5,6 +5,7 @@ import random
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainterPath, QPen
 
+from ..equipment import paint_chef_knife
 from ..theme import P, font, vgrad
 from .base import StationScene
 
@@ -207,36 +208,7 @@ class CuttingScene(StationScene):
 
     def paint_knife(self, p):
         pos = self._knife + QPointF(0, 7 if self._knife_down > 0 else 0)
-        # shadow
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(0, 0, 0, 40))
-        p.drawEllipse(QRectF(pos.x() - 86, pos.y() + 30, 74, 12))
-
-        p.save()
-        p.translate(pos)
-        p.rotate(-32)
-        blade = QPainterPath()
-        blade.moveTo(0, 0)
-        blade.cubicTo(-34, -10, -72, -16, -96, -10)
-        blade.quadTo(-100, 6, -92, 14)
-        blade.cubicTo(-64, 16, -30, 10, 0, 4)
-        blade.closeSubpath()
-        p.setPen(QPen(QColor('#7F8F96'), 1.6))
-        p.setBrush(vgrad(-14, 16, '#FBFDFE', '#AEBBC2'))
-        p.drawPath(blade)
-        p.setPen(QPen(QColor(255, 255, 255, 200), 2))
-        p.drawLine(-14, -1, -82, -7)
-        p.setPen(QPen(QColor('#6D7B82'), 1.6))
-        p.setBrush(QColor('#9AA7AD'))
-        p.drawRect(QRectF(-104, -12, 8, 26))
-        p.setPen(QPen(QColor('#B9473A'), 2))
-        p.setBrush(vgrad(-12, 14, '#F58675', '#D95A47'))
-        p.drawRoundedRect(QRectF(-152, -14, 48, 30), 12, 12)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor('#FFE9D6'))
-        for x in (-140, -128, -116):
-            p.drawEllipse(QPointF(x, 1), 2.4, 2.4)
-        p.restore()
+        paint_chef_knife(p, pos)
         p.setPen(QPen(QColor('white'), 1.5))
         p.setBrush(QColor('#2E7D52' if not self.done and self.is_aligned(self._knife)
                           else P['ink']))
