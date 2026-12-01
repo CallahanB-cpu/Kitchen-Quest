@@ -147,22 +147,6 @@ class LoginUiTests(unittest.TestCase):
         self.assertEqual(results, [])
         self.assertFalse(self.window.isVisible())
 
-    def test_signed_in_hub_opens_practice_kitchen_without_saving_an_attempt(self):
-        self.client.get_progress.return_value = {}
-        self.client.get_challenges.return_value = []
-        page = UserWindow(self.session, self.client)
-        page.show()
-        button = next(button for button in page.hub.findChildren(QPushButton)
-                      if button.text() == "Open 2D practice kitchen")
-        try:
-            button.click()
-            self.app.processEvents()
-            self.assertTrue(page.practice_kitchen.isVisible())
-            self.client.submit_attempt.assert_not_called()
-        finally:
-            page.close()
-        self.assertFalse(page.practice_kitchen.isVisible())
-
     def test_cook_recipe_uses_painted_actions_and_saves_score(self):
         from gameplay.models import ActionType, Station
         from gameplay.recipes import get_challenge_by_id

@@ -765,7 +765,6 @@ class CookingStationWidget(QWidget):
 class KitchenHubWidget(QWidget):
     """The game hub displaying user level, XP progress, and available cooking challenges."""
 
-    practice_requested = Signal()
     challenge_selected = Signal(object)  # Emits RecipeChallenge
     signout_requested = Signal()
 
@@ -837,15 +836,6 @@ class KitchenHubWidget(QWidget):
         self.status_lbl.setStyleSheet("color: #b3261e; font-size: 13px; font-weight: bold;")
         self.status_lbl.hide()
         main_layout.addWidget(self.status_lbl)
-
-        practice_btn = QPushButton("Open 2D practice kitchen")
-        practice_btn.setToolTip("Practice cutting, mixing, boiling, and sizzling with the veggie stir-fry challenge.")
-        practice_btn.setStyleSheet(f"""
-            background: {RED}; color: white; font-weight: bold;
-            padding: 10px 16px; border-radius: 6px;
-        """)
-        practice_btn.clicked.connect(self.practice_requested.emit)
-        main_layout.addWidget(practice_btn)
 
         # RECIPES / CHALLENGES TITLE
         ch_title = QLabel("🍳 Cooking Challenges & Lessons")

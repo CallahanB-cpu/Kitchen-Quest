@@ -5,12 +5,10 @@ import sys
 if __package__:
     from .api_client import ApiClient, ApiError, Profile, Session
     from .kitchen.recipe import RecipeKitchen
-    from .kitchen.window import KitchenWindow
     from .kitchen_ui import KitchenHubWidget, ResultsDialog
 else:
     from api_client import ApiClient, ApiError, Profile, Session
     from kitchen.recipe import RecipeKitchen
-    from kitchen.window import KitchenWindow
     from kitchen_ui import KitchenHubWidget, ResultsDialog
 
 from PySide6.QtCore import Qt, QSettings, QThread, Signal
@@ -539,19 +537,10 @@ class UserWindow(QMainWindow):
             api_client=self.client,
             token=session.access_token,
         )
-        self.practice_kitchen = None
-        self.hub.practice_requested.connect(self._open_practice_kitchen)
         self.hub.challenge_selected.connect(self._start_cooking)
         self.hub.signout_requested.connect(self._sign_out)
         self.stack.addWidget(self.hub)
         self.setCentralWidget(self.stack)
-
-    def _open_practice_kitchen(self):
-        if self.practice_kitchen is None:
-            self.practice_kitchen = KitchenWindow()
-        self.practice_kitchen.show()
-        self.practice_kitchen.raise_()
-        self.practice_kitchen.activateWindow()
 
     def _start_cooking(self, challenge):
         station_widget = RecipeKitchen(challenge)
@@ -598,8 +587,6 @@ class UserWindow(QMainWindow):
         current = self.stack.currentWidget()
         if isinstance(current, RecipeKitchen):
             current.stop()
-        if self.practice_kitchen is not None:
-            self.practice_kitchen.close()
         self.session = None
         super().closeEvent(event)
 

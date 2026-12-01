@@ -58,11 +58,8 @@ by the backend; its link explains that it is unavailable.
   and release in the gold timing zone. Drag the food onto the plate to serve.
 - The recipe keeps its clock, results, and backend scoring. Serving submits
   the action history and elapsed time for saved XP and stars.
-- **Open 2D practice kitchen** launches the veggie stir-fry lesson. Its pantry
-  lets you swap ingredients, and the cutting, mixing, boiling, and sizzling
-  stations award practice XP for the session.
 
-For standalone practice without sign-in, run `uv run --locked main.py`.
+For the standalone veggie stir-fry lesson, run `uv run --locked main.py`.
 
 ## Checks without a database
 
