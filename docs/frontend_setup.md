@@ -46,13 +46,21 @@ sign-out or window close. Sign-out ends the local session; the current backend
 does not provide a token-revocation endpoint. Password reset is not implemented
 by the backend; its link explains that it is unavailable.
 
-## Practice and scored challenges
+## The painted kitchen and scored challenges
 
-- **Open 2D practice kitchen** opens the painted veggie stir-fry lesson.
-  The mixing bowl uses circular stirring gestures.
-  Its ingredient counter shows pantry quantities and locations.
-- **Cook Recipe** opens the existing scored lesson. It submits completed
-  attempts to FastAPI for saved XP and stars.
+- **Cook Recipe** opens the selected challenge in the painted kitchen. Drag
+  recipe ingredients from the counter into the current station. The counter
+  shows each ingredient's quantity, location, and prep state.
+- Choose slice, chop, dice, or mince on the cutting board and follow the knife
+  guides. Dicing uses cuts in two directions. At the mixing bowl, drag the
+  spoon around the guide to stir or whisk. The pot requires a rolling boil,
+  a slow drop, and turning off the heat. For pan cooking, hold over the cookware
+  and release in the gold timing zone. Drag the food onto the plate to serve.
+- The recipe keeps its clock, results, and backend scoring. Serving submits
+  the action history and elapsed time for saved XP and stars.
+- **Open 2D practice kitchen** launches the veggie stir-fry lesson. Its pantry
+  lets you swap ingredients, and the cutting, mixing, boiling, and sizzling
+  stations award practice XP for the session.
 
 For standalone practice without sign-in, run `uv run --locked main.py`.
 

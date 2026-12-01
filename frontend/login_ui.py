@@ -4,12 +4,14 @@ import sys
 
 if __package__:
     from .api_client import ApiClient, ApiError, Profile, Session
+    from .kitchen.recipe import RecipeKitchen
     from .kitchen.window import KitchenWindow
-    from .kitchen_ui import CookingStationWidget, KitchenHubWidget
+    from .kitchen_ui import KitchenHubWidget, ResultsDialog
 else:
     from api_client import ApiClient, ApiError, Profile, Session
+    from kitchen.recipe import RecipeKitchen
     from kitchen.window import KitchenWindow
-    from kitchen_ui import CookingStationWidget, KitchenHubWidget
+    from kitchen_ui import KitchenHubWidget, ResultsDialog
 
 from PySide6.QtCore import Qt, QSettings, QThread, Signal
 from PySide6.QtGui import QColor, QPainter, QPixmap
@@ -552,7 +554,7 @@ class UserWindow(QMainWindow):
         self.practice_kitchen.activateWindow()
 
     def _start_cooking(self, challenge):
-        station_widget = CookingStationWidget(challenge)
+        station_widget = RecipeKitchen(challenge)
         station_widget.cooking_finished.connect(
             lambda res, w=station_widget: self._on_cooking_done(
                 challenge.id, res, list(w.sim.action_history)
@@ -564,6 +566,7 @@ class UserWindow(QMainWindow):
 
     def _on_cooking_done(self, challenge_id: int, result, action_history):
         """Save the finished recipe to the backend right away (XP, level, best stars)."""
+        ResultsDialog(result, self).exec()
         if self.session and self.client:
             try:
                 self.client.submit_attempt(
@@ -592,6 +595,9 @@ class UserWindow(QMainWindow):
         self.close()
 
     def closeEvent(self, event):
+        current = self.stack.currentWidget()
+        if isinstance(current, RecipeKitchen):
+            current.stop()
         if self.practice_kitchen is not None:
             self.practice_kitchen.close()
         self.session = None
