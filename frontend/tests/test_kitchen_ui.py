@@ -9,15 +9,13 @@ try:
     import PySide6
     from PySide6.QtWidgets import QApplication
     from frontend.kitchen_ui import (
-        CookingStationWidget,
         KitchenHubWidget,
         ResultsDialog,
     )
 except ImportError:
     QApplication = None
 
-from gameplay.models import AttemptResult, HeatLevel, Station
-from gameplay.recipes import get_challenge_by_id
+from gameplay.models import AttemptResult
 
 
 @unittest.skipIf(QApplication is None, "Install PySide6 to run UI checks")
@@ -27,37 +25,10 @@ class KitchenUiTests(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
         cls.app.setQuitOnLastWindowClosed(False)
 
-    def setUp(self):
-        self.challenge = get_challenge_by_id(1)
-        self.assertIsNotNone(self.challenge)
-
     def test_hub_widget_initialization(self):
         hub = KitchenHubWidget(username="test_chef", user_id=1)
         self.assertEqual(hub.name_lbl.text(), "Chef <b>test_chef</b>")
         self.assertGreaterEqual(hub.cards_layout.count(), 4)
-
-    def test_cooking_station_widget_actions(self):
-        widget = CookingStationWidget(self.challenge)
-        self.assertEqual(widget.sim.current_station, Station.PANTRY)
-
-        # Tab switch to prep
-        widget.tabs.setCurrentIndex(0)
-        self.assertEqual(widget.sim.current_station, Station.PREP)
-
-        # Move tomato
-        tomato = [i for i in widget.sim.pantry_items if i.name == "Tomato"][0]
-        moved = widget.sim.move_ingredient(tomato.id, Station.PREP)
-        self.assertTrue(moved)
-        widget._refresh_all_views()
-        self.assertIn("Tomato", widget.prep_items_lbl.text())
-
-        # Test heat controls
-        widget.tabs.setCurrentIndex(2)  # Stove
-        widget._set_stove_heat(HeatLevel.MEDIUM)
-        self.assertEqual(widget.sim.stove_heat, HeatLevel.MEDIUM)
-        self.assertIn("MEDIUM", widget.heat_indicator_lbl.text())
-
-        widget.timer.stop()
 
     def test_results_dialog(self):
         res = AttemptResult(

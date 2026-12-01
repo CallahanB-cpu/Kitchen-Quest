@@ -29,29 +29,15 @@ flowchart TD
 
 ## 1. Multi-Station Cooking Mechanics
 
-The virtual kitchen provides four dedicated workstations mimicking real culinary workflows:
+**Cook Recipe** opens the painted kitchen. Players drag ingredients from the
+counter onto the work surface and follow the selected recipe.
 
-### 🔪 Prep Station (Cutting Board)
-- **Equipment:** Wooden Cutting Board & Chef's Knife.
-- **Actions:** `Chop`, `Slice`, `Dice`, `Mince`.
-- **Mechanics:** Click cadence (3 clicks per prep operation) with cutting progress bar and state transformation (e.g. `Raw Tomato` ➔ `Chopped Tomato`).
-
-### 🥣 Mixing Station (Mixing Bowl)
-- **Equipment:** Stainless Steel Mixing Bowl, Whisk, and Spoon.
-- **Actions:** `Whisk`, `Stir`, `Combine`.
-- **Mechanics:** Emulsification / combining progress bar (4 whisk clicks) to blend ingredients (e.g. eggs & salt, or vinaigrette).
-
-### 🍳 Stove Station (Burner & Skillet)
-- **Equipment:** Non-stick Pan / Pot on an adjustable heat burner.
-- **Heat Controls:** `OFF`, `LOW`, `MEDIUM`, `HIGH`.
-- **Mechanics:** Real-time temperature & cook time tracking with state progression:
-  - `Raw` ➔ `Cooking` ➔ `Perfect` (Gold zone) ➔ `Overcooked` ➔ `Burnt` (Excessive heat/time penalty).
-- **Actions:** `Sauté`, `Simmer`, `Boil`.
-
-### 🍽️ Plating Station (Serving Counter)
-- **Equipment:** Serving dish / bowl.
-- **Actions:** Component plating, seasoning (`Salt`, `Pepper`, `Fresh Basil`, `Chives`).
-- **Finish:** `Finish & Serve Dish` triggers comprehensive culinary evaluation.
+- **Cutting board:** Align the knife with the guides to slice, chop, dice, or mince.
+- **Mixing bowl:** Add ingredients and trace circles to stir or whisk.
+- **Pot:** Wait for a rolling boil, lower ingredients slowly, and turn off the
+  heat once they are cooked.
+- **Pan:** Set the heat and release in the gold timing zone to cook.
+- **Serving plate:** Drag the food onto the plate, add seasonings, and serve.
 
 ---
 
@@ -107,6 +93,6 @@ python -m unittest tests/test_backend_gameplay.py -v
 
 ### Frontend Offscreen UI Tests
 ```powershell
-python -m unittest frontend/tests/test_kitchen_ui.py -v
+python -m unittest discover -s frontend/tests -v
 ```
 
