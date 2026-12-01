@@ -17,7 +17,7 @@ except ModuleNotFoundError:
 else:
     from PySide6.QtCore import QSettings
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QPushButton
     from frontend.login_ui import LoginWindow, UserWindow
 
 from frontend.api_client import ApiError, Profile, Session
@@ -144,6 +144,22 @@ class LoginUiTests(unittest.TestCase):
             self.finish_request()
         self.assertEqual(results, [])
         self.assertFalse(self.window.isVisible())
+
+    def test_signed_in_hub_opens_practice_kitchen_without_saving_an_attempt(self):
+        self.client.get_progress.return_value = {}
+        self.client.get_challenges.return_value = []
+        page = UserWindow(self.session, self.client)
+        page.show()
+        button = next(button for button in page.hub.findChildren(QPushButton)
+                      if button.text() == "Open 2D practice kitchen")
+        try:
+            button.click()
+            self.app.processEvents()
+            self.assertTrue(page.practice_kitchen.isVisible())
+            self.client.submit_attempt.assert_not_called()
+        finally:
+            page.close()
+        self.assertFalse(page.practice_kitchen.isVisible())
 
     def test_sign_out_drops_session_and_emits_signal(self):
         page = UserWindow(self.session)

@@ -4,9 +4,11 @@ import sys
 
 if __package__:
     from .api_client import ApiClient, ApiError, Profile, Session
+    from .kitchen.window import KitchenWindow
     from .kitchen_ui import CookingStationWidget, KitchenHubWidget
 else:
     from api_client import ApiClient, ApiError, Profile, Session
+    from kitchen.window import KitchenWindow
     from kitchen_ui import CookingStationWidget, KitchenHubWidget
 
 from PySide6.QtCore import Qt, QSettings, QThread, Signal
@@ -535,14 +537,22 @@ class UserWindow(QMainWindow):
             api_client=self.client,
             token=session.access_token,
         )
+        self.practice_kitchen = None
+        self.hub.practice_requested.connect(self._open_practice_kitchen)
         self.hub.challenge_selected.connect(self._start_cooking)
         self.hub.signout_requested.connect(self._sign_out)
         self.stack.addWidget(self.hub)
         self.setCentralWidget(self.stack)
 
+    def _open_practice_kitchen(self):
+        if self.practice_kitchen is None:
+            self.practice_kitchen = KitchenWindow()
+        self.practice_kitchen.show()
+        self.practice_kitchen.raise_()
+        self.practice_kitchen.activateWindow()
+
     def _start_cooking(self, challenge):
         station_widget = CookingStationWidget(challenge)
-        # The action list lives on the simulator, not on the AttemptResult the widget emits.
         station_widget.cooking_finished.connect(
             lambda res, w=station_widget: self._on_cooking_done(
                 challenge.id, res, list(w.sim.action_history)
@@ -582,6 +592,8 @@ class UserWindow(QMainWindow):
         self.close()
 
     def closeEvent(self, event):
+        if self.practice_kitchen is not None:
+            self.practice_kitchen.close()
         self.session = None
         super().closeEvent(event)
 

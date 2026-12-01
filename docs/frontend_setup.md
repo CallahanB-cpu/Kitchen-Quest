@@ -1,34 +1,30 @@
-# Frontend setup and Sprint 1 demo
+# Frontend setup
 
-The `login-ui` branch contains the PySide6 frontend. It now uses the existing
-authentication endpoints from `backend-setup`; demo passwords are no longer
-accepted locally. The backend must be running separately with its existing
-configuration and accounts. This frontend change does not add database tables,
-migrations, seed accounts, or backend code.
+The desktop app uses the FastAPI backend for sign-in, the challenge catalog,
+and saved challenge results. Run the backend separately with PostgreSQL and
+create accounts through its existing registration or administration flow.
 
 ## Install and run (PowerShell)
 
+From the repository root:
+
 ```powershell
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-$env:KITCHEN_QUEST_API_URL = "http://localhost:8000"
-python frontend/login_ui.py
+uv run --locked -m frontend
 ```
 
 The address defaults to `http://localhost:8000`, so the environment variable is
 optional for local development. Set it before launching if the backend runs on
-another address. `python -m frontend.login_ui` also works from the repository root.
+another address.
 
 ## What to demonstrate
 
-1. Start the existing backend separately. Its Swagger documentation should be
+1. Start the existing backend separately. Its documentation should be
    available at `http://localhost:8000/docs`. Have an existing normal account and,
    for the Admin tab, an existing admin account ready.
 2. Select **User** and sign in with the normal account. The frontend sends
    form-urlencoded credentials to `POST /api/auth/login`, then calls
-   `GET /api/auth/me` with the returned bearer token. The welcome window shows
-   the username, account ID, and role returned by the backend.
+   `GET /api/auth/me` with the returned bearer token. The signed-in hub shows
+   the challenge catalog and saved progress.
 3. Sign out and try an incorrect password. The login page should show an error
    and remain open. Repeat on the Admin tab with the normal account: the frontend
    should require the User tab. An admin account must use the Admin tab.
@@ -50,10 +46,21 @@ sign-out or window close. Sign-out ends the local session; the current backend
 does not provide a token-revocation endpoint. Password reset is not implemented
 by the backend; its link explains that it is unavailable.
 
+## Practice and scored challenges
+
+- **Open 2D practice kitchen** opens the painted veggie stir-fry lesson.
+  Its ingredient counter shows pantry quantities and locations.
+- **Cook Recipe** opens the existing scored lesson. It submits completed
+  attempts to FastAPI for saved XP and stars.
+
+For standalone practice without sign-in, run `uv run --locked main.py`.
+
 ## Checks without a database
 
 ```powershell
-python -m unittest discover -s frontend/tests -v
+$env:PYTHONPATH = (Resolve-Path backend).Path
+uv run --locked -m unittest discover -s frontend/tests -v
+uv run --locked -m unittest tests.test_kitchen_simulation -v
 ```
 
 HTTP tests use a local fake server and check request encoding, bearer tokens,
