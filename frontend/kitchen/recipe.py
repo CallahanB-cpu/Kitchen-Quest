@@ -2,7 +2,8 @@
 
 import time
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QPointF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QPainter, QPolygonF
 from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFrame, QHBoxLayout,
                                QLabel, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
@@ -22,6 +23,54 @@ ROOM_HINTS = {
 ACTION_LABELS = {ActionType.SAUTE: 'Saut\u00e9'}
 
 
+RECIPE_STYLE = """
+QWidget { font-family: "Segoe UI", Arial, sans-serif; }
+QWidget#recipeKitchen { background: #FFF9F0; }
+QFrame#recipeGuide {
+    background: #FFFDF8; border: 1px solid #CDBEAB; border-radius: 12px;
+}
+QLabel { color: #28332F; font-size: 14px; }
+QLabel#recipeTitle { font-size: 18px; font-weight: 700; }
+QLabel#stepTitle { color: #244A40; font-size: 16px; font-weight: 700; }
+QLabel#controlLabel { color: #394640; font-weight: 700; }
+QLabel#recipeFeedback {
+    background: #FFF0CA; border: 1px solid #D7BB6A; border-radius: 8px;
+    color: #453410; padding: 8px;
+}
+QPushButton, QComboBox {
+    background: #FFFFFF; color: #25332E; border: 1px solid #897E6F;
+    border-radius: 7px; padding: 6px 9px; font-size: 13px; font-weight: 600;
+}
+QPushButton:hover, QComboBox:hover { background: #F6E9D7; }
+QPushButton:focus, QComboBox:focus { border: 2px solid #2D6859; }
+QPushButton:checked, QPushButton#recipePrimary {
+    background: #286252; color: #FFFFFF; border-color: #286252;
+}
+QPushButton:checked:hover, QPushButton#recipePrimary:hover { background: #1C5042; }
+QPushButton:disabled { background: #EAE5DC; color: #5F5B53; border-color: #C1B9AD; }
+QComboBox { padding-right: 26px; }
+QComboBox::drop-down {
+    subcontrol-origin: padding; subcontrol-position: top right;
+    width: 23px; border-left: 1px solid #CDBEAB;
+}
+QComboBox QAbstractItemView {
+    background: #FFFFFF; color: #25332E;
+    selection-background-color: #286252; selection-color: #FFFFFF;
+}
+"""
+
+
+class StationComboBox(QComboBox):
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor('#25332E'))
+        x, y = self.width() - 13, self.height() / 2
+        p.drawPolygon(QPolygonF([QPointF(x - 4, y - 2), QPointF(x + 4, y - 2), QPointF(x, y + 3)]))
+
+
 class RecipeKitchen(QWidget):
     cooking_finished = Signal(object)
     back_to_hub_requested = Signal()
@@ -29,6 +78,7 @@ class RecipeKitchen(QWidget):
     def __init__(self, challenge, parent=None):
         super().__init__(parent)
         self.setObjectName('recipeKitchen')
+        self.setStyleSheet(RECIPE_STYLE)
         self.sim = KitchenSimulator(challenge)
         self.worktop = RecipeScene(self.sim, self)
         self.worktop.changed.connect(self._on_action)
@@ -79,7 +129,8 @@ class RecipeKitchen(QWidget):
 
         self.guide = QFrame()
         self.guide.setObjectName('recipeGuide')
-        guide = QHBoxLayout(self.guide)
+        self.guide.setFixedWidth(248)
+        guide = QVBoxLayout(self.guide)
         guide.setContentsMargins(13, 13, 13, 13)
         guide.setSpacing(8)
         self.step_title = QLabel()
@@ -97,13 +148,13 @@ class RecipeKitchen(QWidget):
         guide.addWidget(self.next_step)
 
         self.controls = QWidget()
-        control_layout = QHBoxLayout(self.controls)
+        control_layout = QVBoxLayout(self.controls)
         control_layout.setContentsMargins(0, 8, 0, 0)
         control_layout.setSpacing(6)
         self.hint = QLabel()
         self.hint.setWordWrap(True)
         control_layout.addWidget(self.hint)
-        self.technique = QComboBox()
+        self.technique = StationComboBox()
         self.technique.setAccessibleName('Technique')
         self.technique.currentIndexChanged.connect(self._set_technique)
         self.technique_label = QLabel('Technique')
@@ -111,7 +162,7 @@ class RecipeKitchen(QWidget):
         self.technique_label.setBuddy(self.technique)
         control_layout.addWidget(self.technique_label)
         control_layout.addWidget(self.technique)
-        self.heat = QComboBox()
+        self.heat = StationComboBox()
         self.heat.setAccessibleName('Burner heat')
         for level in HeatLevel:
             self.heat.addItem(f'{level.value.title()} heat', level.value)
@@ -140,8 +191,9 @@ class RecipeKitchen(QWidget):
         self.feedback.setWordWrap(True)
         control_layout.addWidget(self.feedback)
         guide.addWidget(self.controls)
+        guide.addStretch()
+        work_area.addWidget(self.guide)
         layout.addLayout(work_area, 1)
-        layout.addWidget(self.guide)
 
         self.worktop.timer.start()
         self.clock_timer = QTimer(self)

@@ -428,13 +428,13 @@ class RecipeScene(QGraphicsScene):
             self.panel(p, rect, '#FDE8B7' if item == self.selected else '#FFFFFF')
             paint_food(p, item, QPointF(rect.left() + 27, rect.center().y()), .74)
             p.setPen(QColor(P['ink']))
-            p.setFont(font(9, True))
+            p.setFont(font(11, True))
             label = f'{item.name} ({item.quantity:g} {item.unit})'
             text_rect = rect.adjusted(49, 2, -7, -19)
             p.drawText(text_rect, p.fontMetrics().elidedText(
                 label, Qt.TextElideMode.ElideRight, int(text_rect.width())))
             location = 'Pantry' if item.current_station == Station.PANTRY else item.current_station.value.title()
-            p.setFont(font(8))
+            p.setFont(font(10))
             p.drawText(rect.adjusted(49, 21, -3, -2), f'{location}  /  {item.state.value}')
         self.panel(p, PANTRY_DROP, '#F3E5D2', 'Return ingredients to pantry')
 

@@ -1,4 +1,4 @@
-"""Shared scaffolding for the three interactive station screens."""
+"""Shared scaffolding for interactive practice station screens."""
 
 import time
 
@@ -185,7 +185,7 @@ class StationScene(QGraphicsScene):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         if not enabled:
             fill = QColor('#E5DACB')
-            text_color = QColor('#8B8077')
+            text_color = QColor('#655B50')
             border = QColor('#D3C6B6')
         else:
             fill = QColor(color)
@@ -230,10 +230,10 @@ class StationScene(QGraphicsScene):
         metrics = QFontMetrics(p.font())
         w = width or (metrics.horizontalAdvance(text) + 34)
         rect = QRectF(x, y, w, 30)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(color))
+        p.setPen(QPen(QColor(color).darker(125), 1.5))
+        p.setBrush(QColor('#FFFCF3'))
         p.drawRoundedRect(rect, 15, 15)
-        p.setPen(QColor('white'))
+        p.setPen(QColor(P['ink']))
         p.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
         return rect
 
@@ -316,7 +316,7 @@ class StationScene(QGraphicsScene):
 
 
 class StationScreen(QWidget):
-    """A full page: station header, interactive view, and instruction strip."""
+    """A station header and instruction strip above the interactive view."""
 
     completed = Signal(str)
     back_requested = Signal()
@@ -333,11 +333,11 @@ class StationScreen(QWidget):
             'color:#263238}'
             'QPushButton#backBtn:hover{background:#FFF1D4;border-color:#F06F5B;color:#B9473A}'
             'QLabel#stationTitle{font-size:20px;font-weight:700;color:#263238}'
-            'QLabel#stationSub{font-size:11px;color:#708089}'
+            'QLabel#stationSub{font-size:12px;color:#394640}'
             'QLabel#stationStatus{font-size:11px;font-weight:700;color:#B9473A;'
             'background:#FFF1D4;border-radius:12px;padding:6px 14px}'
-            'QLabel#hint{background:#FFFFFF;border-top:1px solid #E8DED1;'
-            'color:#5C666B;font-size:11px;padding:10px 20px}'
+            'QLabel#hint{background:#FFF5E2;border-bottom:1px solid #D7C7B0;'
+            'color:#28332F;font-size:13px;padding:8px 20px}'
         )
 
         root = QVBoxLayout(self)
@@ -372,6 +372,11 @@ class StationScreen(QWidget):
         head.addWidget(self.status)
         root.addWidget(header)
 
+        hint = QLabel(f"{self.cfg['hint']}\nSafety tip  \u00b7  {self.cfg['safety']}")
+        hint.setObjectName('hint')
+        hint.setWordWrap(True)
+        root.addWidget(hint)
+
         self.scene = scene_class(key)
         self.view = SceneView(self.scene)
         if self.scene.hide_cursor:
@@ -379,11 +384,6 @@ class StationScreen(QWidget):
             self.scene.restarted.connect(self._sync_cursor)
             self._sync_cursor()
         root.addWidget(self.view, 1)
-
-        hint = QLabel(f"{self.cfg['hint']}\nSafety tip  \u00b7  {self.cfg['safety']}")
-        hint.setObjectName('hint')
-        hint.setWordWrap(True)
-        root.addWidget(hint)
 
         self.scene.progress.connect(self.status.setText)
         self.scene.completed.connect(self._on_completed)

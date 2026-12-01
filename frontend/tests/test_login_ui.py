@@ -17,6 +17,7 @@ except ModuleNotFoundError:
     QApplication = None
 else:
     from PySide6.QtCore import QPointF, QSettings, Qt
+    from PySide6.QtGui import QPalette
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QLabel, QPushButton
     from frontend.login_ui import LoginWindow, UserWindow
@@ -187,6 +188,13 @@ class LoginUiTests(unittest.TestCase):
         self.app.processEvents()
         view = recipe.station_view
         scene = recipe.worktop
+        self.assertGreater(recipe.guide.geometry().left(), recipe.views.geometry().right())
+        self.assertTrue(recipe.guide.isAncestorOf(recipe.technique))
+        self.assertTrue(recipe.guide.isAncestorOf(recipe.feedback))
+        self.assertEqual(recipe.instruction.palette().color(QPalette.ColorRole.WindowText).name(),
+                         "#28332f")
+        self.assertTrue(recipe.room_buttons["cutting"].isChecked())
+
         def drag(name, target):
             rect = next(rect for item, rect in scene.rows() if item.name == name)
             QTest.mousePress(view.viewport(), Qt.MouseButton.LeftButton,
