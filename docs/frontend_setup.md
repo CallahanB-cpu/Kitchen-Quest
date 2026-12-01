@@ -1,20 +1,41 @@
 # Frontend setup
 
-The desktop app uses the FastAPI backend for sign-in, the challenge catalog,
-and saved challenge results. Run the backend separately with PostgreSQL and
-create accounts through its existing registration or administration flow.
+The desktop app uses FastAPI for sign-in, the challenge catalog, and saved
+results. The `backend` dependency group in `uv.lock` includes the API server
+and database libraries. Install `uv` and run the following commands from
+the repository root in two PowerShell terminals.
 
-## Install and run (PowerShell)
+## Start the backend
 
-From the repository root:
+The existing backend supports SQLite for local development and PostgreSQL for
+configured deployments. The SQLite setup below uses a local database file, so
+you can test registration, sign-in, and saved recipe progress without running
+a separate database server. FastAPI creates the SQLite tables at startup.
 
+The command below generates a fresh signing key in the current PowerShell
+session. Keep the generated value private.
+
+Random key temporarily set.
 ```powershell
-uv run --locked -m frontend
+$env:DATABASE_URL = 'sqlite:///./backend/kitchen_quest.db'
+$env:SECRET_KEY = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+uv run --locked --group backend uvicorn --app-dir backend app.main:app --host 127.0.0.1 --port 8000
 ```
 
-The address defaults to `http://localhost:8000`, so the environment variable is
-optional for local development. Set it before launching if the backend runs on
-another address.
+To use PostgreSQL, point `DATABASE_URL` at a PostgreSQL database prepared
+for the app. See `backend/.env.example` for the configuration format.
+
+## Start the frontend
+
+Leave the API terminal running and open a second terminal at the repository
+root.
+
+```powershell
+uv run --locked --group backend -m frontend
+```
+
+The frontend uses `http://localhost:8000` by default. If the API runs at another
+address, set `KITCHEN_QUEST_API_URL` in the frontend terminal before launching.
 
 ## What to demonstrate
 
@@ -59,17 +80,17 @@ by the backend; its link explains that it is unavailable.
 - The recipe keeps its clock, results, and backend scoring. Serving submits
   the action history and elapsed time for saved XP and stars.
 
-## Checks without a database
+## Tests without a separate database
 
 ```powershell
 $env:PYTHONPATH = (Resolve-Path backend).Path
 uv run --locked -m unittest discover -s frontend/tests -v
-uv run --locked -m unittest discover -s tests -v
+$env:DATABASE_URL = 'sqlite:///:memory:'
+uv run --locked --group backend -m unittest discover -s tests -v
 ```
 
 HTTP tests use a local fake server and check request encoding, bearer tokens,
 backend roles, registration, malformed responses, and connection failures.
 UI checks use Qt's offscreen mode and a fake client, covering login, registration,
-remembered usernames, safe shutdown during a request, and sign-out. UI checks are
-skipped if PySide6 is not installed. No tests connect to PostgreSQL or create real
-accounts. Real backend/database acceptance testing remains a separate step.
+remembered usernames, safe shutdown during a request, and sign-out. UI checks require PySide6. The backend tests use in-memory SQLite in the
+commands above. PostgreSQL acceptance testing uses a separate setup.
