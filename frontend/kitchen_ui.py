@@ -7,6 +7,8 @@ try:
     from PySide6.QtCore import QTimer, Qt, Signal
     from PySide6.QtGui import QColor, QFont, QPainter, QPen
     from PySide6.QtWidgets import (
+        QComboBox,
+        QLineEdit,
         QDialog,
         QFrame,
         QGridLayout,
@@ -32,8 +34,10 @@ except ImportError:
     QFrame = object
 
 try:
+    from .recipe_tools import browse_recipes, chef_stats, achievements
     from .api_client import ApiError
 except ImportError:
+    from recipe_tools import browse_recipes, chef_stats, achievements
     from api_client import ApiError
 
 from gameplay.engine import KitchenSimulator
@@ -837,6 +841,31 @@ class KitchenHubWidget(QWidget):
         ch_title = QLabel("🍳 Cooking Challenges & Lessons")
         ch_title.setStyleSheet(f"font-size: 18px; font-weight: bold; color: {BROWN};")
         main_layout.addWidget(ch_title)
+        self._recipes = []
+        self.dashboard_lbl = QLabel("Recipe progress unavailable")
+        self.dashboard_lbl.setWordWrap(True)
+        self.dashboard_lbl.setStyleSheet(f"color: {BROWN}; background: {CREAM}; padding: 8px; border-radius: 6px;")
+        main_layout.addWidget(self.dashboard_lbl)
+        self.achievement_lbl = QLabel("Achievements unavailable")
+        self.achievement_lbl.setWordWrap(True)
+        main_layout.addWidget(self.achievement_lbl)
+        controls = QHBoxLayout()
+        self.recipe_search = QLineEdit()
+        self.recipe_search.setPlaceholderText("Search recipes...")
+        self.recipe_search.setAccessibleName("Search recipes")
+        self.recipe_search.setClearButtonEnabled(True)
+        controls.addWidget(self.recipe_search, 2)
+        self.difficulty_filter = QComboBox()
+        self.difficulty_filter.addItems(["All difficulties", "Beginner", "Intermediate", "Advanced"])
+        self.difficulty_filter.setAccessibleName("Difficulty filter")
+        controls.addWidget(self.difficulty_filter)
+        self.recipe_sort = QComboBox()
+        self.recipe_sort.addItems(["Default", "Name", "Difficulty", "Shortest time", "Highest XP"])
+        self.recipe_sort.setAccessibleName("Recipe sort order")
+        controls.addWidget(self.recipe_sort)
+        main_layout.addLayout(controls)
+        self.recipe_count = QLabel()
+        main_layout.addWidget(self.recipe_count)
 
         # SCROLLABLE CHALLENGE CARDS
         scroll = QScrollArea()
@@ -848,6 +877,9 @@ class KitchenHubWidget(QWidget):
         scroll.setWidget(cards_widget)
 
         main_layout.addWidget(scroll, stretch=1)
+        self.recipe_search.textChanged.connect(self._render_recipes)
+        self.difficulty_filter.currentIndexChanged.connect(self._render_recipes)
+        self.recipe_sort.currentIndexChanged.connect(self._render_recipes)
 
     def refresh_progress(self):
         """Fetch updated progress and challenges from API client or local service."""
@@ -882,12 +914,27 @@ class KitchenHubWidget(QWidget):
         self.xp_bar.setValue(pct)
         self.xp_text_lbl.setText(f"{total_xp} / {next_xp} XP to next level")
 
+        self._recipes = list(challenges)
+        stats = chef_stats(self._recipes)
+        self.dashboard_lbl.setText(f"Recipes with stars: {stats['starred']}/{stats['total']}   |   Three-star recipes: {stats['mastered']}   |   Recipe stars: {stats['stars']}")
+        self.achievement_lbl.setText("Achievements: " + "  ·  ".join(
+            f"{'✓' if earned else '○'} {name}" for name, earned in achievements(stats)))
+        self._render_recipes()
+
+    def _render_recipes(self, *_args):
+        challenges = browse_recipes(self._recipes, self.recipe_search.text(),
+                                    self.difficulty_filter.currentText(), self.recipe_sort.currentText())
+        self.recipe_count.setText(f"Showing {len(challenges)} of {len(self._recipes)} recipes")
         # Rebuild challenge cards
         while self.cards_layout.count():
             item = self.cards_layout.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
 
+        if not challenges:
+            empty = QLabel("No recipes match. Try another search or difficulty.")
+            empty.setWordWrap(True)
+            self.cards_layout.addWidget(empty)
         for c_dict in challenges:
             card = self._create_challenge_card(c_dict)
             self.cards_layout.addWidget(card)
@@ -944,9 +991,39 @@ class KitchenHubWidget(QWidget):
         ch_id = c_dict.get("id")
         cook_btn.clicked.connect(lambda _, cid=ch_id: self._start_challenge(cid))
         right_box.addWidget(cook_btn)
+        preview_btn = QPushButton("Recipe preview")
+        preview_btn.clicked.connect(lambda _, data=c_dict: self._preview_recipe(data))
+        right_box.addWidget(preview_btn)
 
         layout.addLayout(right_box, stretch=1)
         return card
+
+    def _preview_recipe(self, data):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Recipe preview")
+        dialog.resize(520, 480)
+        layout = QVBoxLayout(dialog)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        content = QWidget()
+        body = QVBoxLayout(content)
+        lines = [data.get("title", "Recipe"),
+                 f"Servings: {data.get('servings', 1)}", "Ingredients:"]
+        lines.extend(f"• {i.get('quantity', '')} {i.get('unit', '')} {i.get('name', '')}" for i in data.get('ingredients', []))
+        lines.append("\nInstructions:")
+        lines.extend(f"{i.get('step_number', n)}. {i.get('title', '')}: {i.get('instruction', '')}" for n, i in enumerate(data.get('steps', []), 1))
+        if data.get('chef_tip'):
+            lines.append("\nChef tip: " + data['chef_tip'])
+        label = QLabel("\n".join(lines))
+        label.setTextFormat(Qt.TextFormat.PlainText)
+        label.setWordWrap(True)
+        body.addWidget(label)
+        scroll.setWidget(content)
+        layout.addWidget(scroll)
+        close_btn = QPushButton("Close preview")
+        close_btn.clicked.connect(dialog.accept)
+        layout.addWidget(close_btn)
+        dialog.exec()
 
     def _start_challenge(self, challenge_id: int):
         if self.api_client:
