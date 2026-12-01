@@ -75,7 +75,7 @@ class SizzlingScene(StationScene):
         self.added = True
         self.phase = 0.14
         self.direction = 1
-        self.toast('Mushrooms in. Watch the golden window!', P['coral_dark'], 2.2)
+        self.toast('Watch for the golden zone. Keep the pan handle turned inward.', P['coral_dark'], 2.2)
         self.progress.emit(self.progress_text())
 
     def flip(self):

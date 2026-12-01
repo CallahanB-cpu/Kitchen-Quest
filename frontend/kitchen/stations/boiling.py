@@ -11,6 +11,7 @@ from .base import StationScene
 
 HEAT_NAMES = ('Off', 'Medium', 'High')
 HEAT_RATE = (0.0, 0.055, 0.12)
+WATER_RATE = (-0.24, 0.16, 0.34)
 NEEDED_VEG = 3
 
 POT_RIM = QRectF(272, 300, 296, 78)
@@ -33,7 +34,7 @@ class BoilingScene(StationScene):
         self.ingredients = 0
         self.heat = 0
         self.cook = 0.0
-        self._last_pct = -1
+        self.water = 0.0
         self.bubbles = []
         self.splashes = []
         self._spawn = 0.0
@@ -44,15 +45,27 @@ class BoilingScene(StationScene):
         self.ingredients = 0
         self.heat = 0
         self.cook = 0.0
-        self._last_pct = -1
+        self.water = 0.0
         self.bubbles.clear()
         self.splashes.clear()
         self._spawn = 0.0
         self.progress.emit(self.progress_text())
 
+    @property
+    def is_boiling(self):
+        return self.heat > 0 and self.water >= 1.0
+
+    @property
+    def water_status(self):
+        if self.is_boiling:
+            return 'Rolling boil'
+        if self.heat:
+            return f'Water heating {min(99, int(self.water * 100))}%'
+        return 'Heat off'
+
     def progress_text(self):
-        return (f'Cook {int(self.cook * 100)}%  ·  '
-                f'{self.ingredients}/{NEEDED_VEG} vegetables  ·  {HEAT_NAMES[self.heat]} heat')
+        return (f'Cook {int(self.cook * 100)}%  \u00b7  '
+                f'{self.ingredients}/{NEEDED_VEG} portions  \u00b7  {self.water_status}')
 
     # -- controls ---------------------------------------------------------
     def scene_buttons(self):
@@ -69,15 +82,19 @@ class BoilingScene(StationScene):
         elif name in ('off', 'med', 'high'):
             self.set_heat({'off': 0, 'med': 1, 'high': 2}[name])
             self.toast(f'Heat set to {HEAT_NAMES[self.heat]}', P['blue_dark'], 1.4)
-            self.progress.emit(self.progress_text())
         else:
             super().on_button(name)
 
     def set_heat(self, level):
         self.heat = max(0, min(2, level))
+        self.progress.emit(self.progress_text())
 
     def add_vegetable(self, announce=True):
         if self.done or self.ingredients >= NEEDED_VEG:
+            return
+        if not self.is_boiling:
+            if announce:
+                self.toast('Wait for a rolling boil before adding food.', P['blue_dark'])
             return
         veg = VEG[self.ingredients]
         self.ingredients += 1
@@ -96,16 +113,20 @@ class BoilingScene(StationScene):
         super().advance(dt)
         self.elapsed += dt
 
+        previous_status = self.progress_text()
+        was_boiling = self.is_boiling
         if not self.done:
-            if self.ingredients and self.heat:
+            self.water = min(1.0, max(0.0, self.water + WATER_RATE[self.heat] * dt))
+            if self.is_boiling and not was_boiling and self.ingredients < NEEDED_VEG:
+                self.toast('Rolling boil! Lower food gently to avoid splashes.',
+                           P['blue_dark'], 3.0)
+            if self.ingredients and self.is_boiling:
                 rate = HEAT_RATE[self.heat] * (0.4 + 0.6 * self.ingredients / NEEDED_VEG)
                 self.cook = min(1.0, self.cook + rate * dt)
                 if self.ingredients < NEEDED_VEG:
                     self.cook = min(self.cook, 0.92)
 
-        pct = int(self.cook * 100)
-        if pct != self._last_pct:
-            self._last_pct = pct
+        if self.progress_text() != previous_status:
             self.progress.emit(self.progress_text())
 
         if not self.done and self.cook >= 1.0:
@@ -113,7 +134,7 @@ class BoilingScene(StationScene):
             self.set_complete()
 
         # New bubbles rise faster with more heat.
-        if self.heat:
+        if self.is_boiling:
             self._spawn -= dt
             interval = 0.16 if self.heat == 1 else 0.07
             while self._spawn <= 0:
@@ -331,7 +352,7 @@ class BoilingScene(StationScene):
             self.paint_button(p, self.scene_buttons()[name], labels[name], color,
                               hovered=self.is_hover(name), enabled=not self.done)
 
-        add_enabled = self.ingredients < NEEDED_VEG and not self.done
+        add_enabled = self.is_boiling and self.ingredients < NEEDED_VEG and not self.done
         self.paint_button(p, self.scene_buttons()['add'], 'Add vegetable',
                           P['yellow'], hovered=self.is_hover('add'),
                           enabled=add_enabled, icon='potato',
@@ -340,4 +361,4 @@ class BoilingScene(StationScene):
         p.setPen(QColor(P['muted']))
         p.setFont(font(8))
         p.drawText(QRectF(736, 484, 208, 18), Qt.AlignmentFlag.AlignCenter,
-                   'Tip: all three vegetables + High heat')
+                   self.water_status)

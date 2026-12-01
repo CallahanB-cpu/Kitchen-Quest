@@ -371,7 +371,7 @@ class StationScreen(QWidget):
             self.view.setCursor(Qt.CursorShape.BlankCursor)
         root.addWidget(self.view, 1)
 
-        hint = QLabel(self.cfg['hint'])
+        hint = QLabel(f"{self.cfg['hint']}\nSafety tip  \u00b7  {self.cfg['safety']}")
         hint.setObjectName('hint')
         hint.setWordWrap(True)
         root.addWidget(hint)

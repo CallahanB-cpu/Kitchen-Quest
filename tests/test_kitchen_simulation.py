@@ -114,51 +114,43 @@ class KitchenSimulationTests(unittest.TestCase):
         add = view.mapFromScene(scene.scene_buttons()['add'].center())
         QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=add)
         APP.processEvents()
-        self.assertEqual(scene.ingredients, 1)
+        self.assertEqual(scene.ingredients, 0)
+        self.assertIn('rolling boil', scene._toast)
         high = view.mapFromScene(scene.scene_buttons()['high'].center())
         QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=high)
-        APP.processEvents()
         self.assertEqual(scene.heat, 2)
+        scene.advance(3)
+        self.assertTrue(scene.is_boiling)
+        self.assertIn('splashes', scene._toast)
+        QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=add)
+        self.assertEqual(scene.ingredients, 1)
 
     # -- boiling ----------------------------------------------------------
-    def test_boiling_requires_all_vegetables_and_heat(self):
-        page = self.window.open_station('boiling')
+    def test_boiling_requires_all_portions_and_heat(self):
+        page = self.window.open_station('boiling', focus=False)
         scene = page.scene
-        for _ in range(3):
-            scene.add_vegetable(announce=False)
         scene.set_heat(2)
-        self.assertEqual(scene.ingredients, 3)
-        self.assertEqual(scene.heat, 2)
+        scene.advance(3)
+        scene.add_vegetable(announce=False)
+        scene.advance(30)
+        self.assertFalse(scene.done)
+        self.assertLessEqual(scene.cook, 0.92)
 
-        for _ in range(40):
-            scene.advance(0.5)
-        APP.processEvents()
+        scene.set_heat(0)
+        scene.advance(1)
+        scene.add_vegetable(announce=False)
+        self.assertEqual(scene.ingredients, 1)
+        scene.set_heat(2)
+        scene.advance(1)
+        for _ in range(2):
+            scene.add_vegetable(announce=False)
+        scene.advance(10)
 
-        self.assertTrue(scene.done, 'pot should finish after enough cooking time')
+        self.assertTrue(scene.done)
         self.assertAlmostEqual(scene.cook, 1.0)
         self.assertEqual(self.window.xp_value, STATIONS['boiling']['xp'])
         self.assertTrue(self.window.scene.station_items['boiling'].done)
         self.assertIn('Complete', page.status.text())
-
-    def test_boiling_cannot_finish_without_all_vegetables(self):
-        page = self.window.open_station('boiling')
-        scene = page.scene
-        scene.add_vegetable(announce=False)
-        scene.set_heat(2)
-        for _ in range(60):
-            scene.advance(0.5)
-        self.assertFalse(scene.done)
-        self.assertLessEqual(scene.cook, 0.92)
-
-    def test_heat_buttons_and_add_button_work(self):
-        page = self.window.open_station('boiling')
-        scene = page.scene
-        scene.on_button('high')
-        self.assertEqual(scene.heat, 2)
-        scene.on_button('add')
-        self.assertEqual(scene.ingredients, 1)
-        scene.on_button('off')
-        self.assertEqual(scene.heat, 0)
 
     # -- sizzling ---------------------------------------------------------
     def test_sizzling_three_golden_flips_complete(self):
@@ -195,9 +187,10 @@ class KitchenSimulationTests(unittest.TestCase):
             cutting.scene.chop(cutting.scene.cut_target)
 
         boiling = self.window.open_station('boiling')
+        boiling.scene.set_heat(2)
+        boiling.scene.advance(3)
         for _ in range(3):
             boiling.scene.add_vegetable(announce=False)
-        boiling.scene.set_heat(2)
         boiling.scene.advance(30)
 
         sizzling = self.window.open_station('sizzling')

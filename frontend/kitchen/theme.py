@@ -42,8 +42,8 @@ STATIONS = {
         'accent': P['blue'],
         'xp': 30,
         'tip': 'Bubbles mean the water is working for you. Nice simmer!',
-        'hint': 'Set High heat and wait for a rolling boil. Then add all three '
-                'vegetables and let the cook meter fill.',
+        'hint': 'Set High heat and wait for a rolling boil. Then gently add three '
+                'portions and let the cook meter fill.',
         'safety': 'Turn pot handles inward. Add food only once the water is bubbling.',
         'icon': '🍲',
     },
@@ -56,7 +56,7 @@ STATIONS = {
         'tip': 'Golden edges, every time. Dinner is served!',
         'hint': 'Add the food, then hit FLIP while the marker is in the golden '
                 'zone. Three great flips finish the dish.',
-        'safety': 'Keep the pan handle turned in and use a dry cloth — hot oil can splash.',
+        'safety': 'Turn the pan handle inward and use a spatula — hot oil can splash.',
         'icon': '🍳',
     },
 }
