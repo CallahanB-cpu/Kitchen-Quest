@@ -13,10 +13,19 @@ from .models import (
     UserProgressData,
 )
 
+from .engine import (
+    CookingEvaluator,
+    ProgressionManager,
+    required_level,
+)
+
 __all__ = [
     "ActionType",
     "AttemptResult",
     "CookingStep",
+    "CookingEvaluator",
+    "ProgressionManager",
+    "required_level",
     "HeatLevel",
     "IngredientItem",
     "IngredientState",
