@@ -3,7 +3,10 @@ import math
 import json
 from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
-from gameplay.models import ActionType, HeatLevel, IngredientState, Station
+try:
+    from gameplay.models import ActionType, HeatLevel, IngredientState, Station
+except ImportError:
+    from backend.gameplay.models import ActionType, HeatLevel, IngredientState, Station
 from .models import Role
 
 Difficulty = Literal["Beginner", "Intermediate", "Advanced"]

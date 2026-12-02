@@ -8,17 +8,30 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
-from gameplay.engine import CookingEvaluator, ProgressionManager, required_level
-from gameplay.models import (
-    ActionType,
-    CookingStep,
-    HeatLevel,
-    IngredientItem,
-    PlayerActionRecord,
-    RecipeChallenge,
-    Station,
-)
-from gameplay.recipes import get_default_challenges
+try:
+    from gameplay.engine import CookingEvaluator, ProgressionManager, required_level
+    from gameplay.models import (
+        ActionType,
+        CookingStep,
+        HeatLevel,
+        IngredientItem,
+        PlayerActionRecord,
+        RecipeChallenge,
+        Station,
+    )
+    from gameplay.recipes import get_default_challenges
+except ImportError:
+    from backend.gameplay.engine import CookingEvaluator, ProgressionManager, required_level
+    from backend.gameplay.models import (
+        ActionType,
+        CookingStep,
+        HeatLevel,
+        IngredientItem,
+        PlayerActionRecord,
+        RecipeChallenge,
+        Station,
+    )
+    from backend.gameplay.recipes import get_default_challenges
 
 from . import models, schemas
 

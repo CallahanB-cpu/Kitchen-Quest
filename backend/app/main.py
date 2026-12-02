@@ -6,7 +6,10 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from gameplay.engine import ProgressionManager
+try:
+    from gameplay.engine import ProgressionManager
+except ImportError:
+    from backend.gameplay.engine import ProgressionManager
 
 from . import auth, gameplay_service, models, schemas
 from .database import get_db
