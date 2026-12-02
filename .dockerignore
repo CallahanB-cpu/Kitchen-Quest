@@ -1,0 +1,12 @@
+**/.env
+**/.venv
+**/__pycache__
+**/*.pyc
+**/*.db
+.git
+.github
+.idea
+frontend
+tests
+docs
+test-case-deliverables
